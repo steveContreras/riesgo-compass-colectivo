@@ -1,0 +1,9 @@
+# Self-host image build context (see deploy/). Never bake Lovable's .env into an image.
+.env
+.env.*
+node_modules
+.output
+dist
+.git
+.lovable
+deploy/*.env

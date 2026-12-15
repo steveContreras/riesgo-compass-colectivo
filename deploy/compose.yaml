@@ -1,0 +1,129 @@
+# Self-hosted stack: app + the Supabase pieces this app uses (Postgres, Auth, PostgREST), behind one URL.
+#   deploy/bin/gen-secrets http://localhost:8080 > deploy/stack.env    # once
+#   podman compose -f deploy/compose.yaml --env-file deploy/stack.env up -d --build
+# Everything is reachable on PUBLIC_URL: / (app), /auth/v1 (Auth), /rest/v1 (PostgREST).
+name: riesgo
+
+services:
+  db:
+    image: docker.io/supabase/postgres:15.8.1.085
+    command: ["postgres", "-c", "config_file=/etc/postgresql/postgresql.conf", "-c", "log_min_messages=fatal"]
+    environment:
+      POSTGRES_HOST: /var/run/postgresql
+      POSTGRES_PORT: 5432
+      PGPORT: 5432
+      POSTGRES_DB: postgres
+      PGDATABASE: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run deploy/bin/gen-secrets}
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      JWT_SECRET: ${JWT_SECRET}
+      JWT_EXP: 3600
+    volumes:
+      - db-data:/var/lib/postgresql/data
+      - ./db/roles.sql:/docker-entrypoint-initdb.d/init-scripts/99-roles.sql:ro,z
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-h", "localhost"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  auth:
+    image: docker.io/supabase/gotrue:v2.180.0
+    depends_on:
+      db: { condition: service_healthy }
+    environment:
+      GOTRUE_API_HOST: 0.0.0.0
+      GOTRUE_API_PORT: 9999
+      API_EXTERNAL_URL: ${PUBLIC_URL}/auth/v1
+      GOTRUE_SITE_URL: ${PUBLIC_URL}
+      GOTRUE_URI_ALLOW_LIST: ${PUBLIC_URL}/**
+      GOTRUE_DB_DRIVER: postgres
+      GOTRUE_DB_DATABASE_URL: postgres://supabase_auth_admin:${POSTGRES_PASSWORD}@db:5432/postgres
+      GOTRUE_JWT_SECRET: ${JWT_SECRET}
+      GOTRUE_JWT_EXP: 3600
+      GOTRUE_JWT_AUD: authenticated
+      GOTRUE_JWT_DEFAULT_GROUP_NAME: authenticated
+      GOTRUE_JWT_ADMIN_ROLES: service_role
+      # Accounts are created by an operator (deploy/bin/users) or, later, by Entra ID sign-in.
+      GOTRUE_DISABLE_SIGNUP: ${DISABLE_SIGNUP:-true}
+      GOTRUE_EXTERNAL_EMAIL_ENABLED: "true"
+      GOTRUE_EXTERNAL_PHONE_ENABLED: "false"
+      GOTRUE_MAILER_AUTOCONFIRM: "false"
+      GOTRUE_SMTP_HOST: ${SMTP_HOST:-}
+      GOTRUE_SMTP_PORT: ${SMTP_PORT:-587}
+      GOTRUE_SMTP_USER: ${SMTP_USER:-}
+      GOTRUE_SMTP_PASS: ${SMTP_PASS:-}
+      GOTRUE_SMTP_ADMIN_EMAIL: ${SMTP_FROM:-}
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:9999/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  # Applies drizzle/migrations/*.sql, then deploy/seed/*.sql, each once (tracked in selfhost.migrations).
+  migrate:
+    image: docker.io/supabase/postgres:15.8.1.085
+    depends_on:
+      auth: { condition: service_healthy }
+    entrypoint: ["bash", "/deploy/db/migrate.sh"]
+    environment:
+      PGHOST: db
+      PGUSER: postgres
+      PGDATABASE: postgres
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - ../drizzle/migrations:/migrations:ro,z
+      - ./seed:/seed:ro,z
+      - ./db:/deploy/db:ro,z
+    restart: "no"
+
+  rest:
+    image: docker.io/postgrest/postgrest:v13.0.7
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    environment:
+      PGRST_DB_URI: postgres://authenticator:${POSTGRES_PASSWORD}@db:5432/postgres
+      PGRST_DB_SCHEMAS: public
+      PGRST_DB_ANON_ROLE: anon
+      PGRST_JWT_SECRET: ${JWT_SECRET}
+      PGRST_DB_USE_LEGACY_GUCS: "false"
+    restart: unless-stopped
+
+  app:
+    build:
+      context: ..
+      dockerfile: deploy/Containerfile
+      args:
+        VITE_SUPABASE_URL: ${PUBLIC_URL}
+        VITE_SUPABASE_PUBLISHABLE_KEY: ${ANON_KEY}
+    image: riesgo-app:latest
+    environment:
+      # Server-side rendering reaches the backend inside the network; browsers use PUBLIC_URL.
+      SUPABASE_URL: http://gateway:8080
+      SUPABASE_PUBLISHABLE_KEY: ${ANON_KEY}
+    restart: unless-stopped
+
+  gateway:
+    image: docker.io/library/nginx:1.29-alpine
+    depends_on: [app, auth, rest]
+    ports:
+      - "${HTTP_PORT:-8080}:8080"
+    volumes:
+      - ./gateway.conf:/etc/nginx/conf.d/default.conf:ro,z
+    restart: unless-stopped
+
+  # Operator tools: deploy/bin/users runs these (not started by `up`).
+  tools:
+    image: docker.io/library/node:22-alpine
+    profiles: ["tools"]
+    environment:
+      AUTH_URL: http://auth:9999
+      SERVICE_ROLE_KEY: ${SERVICE_ROLE_KEY}
+    volumes:
+      - ./bin:/tools:ro,z
+    entrypoint: ["node", "/tools/auth-admin.mjs"]
+
+volumes:
+  db-data:

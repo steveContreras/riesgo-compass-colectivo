@@ -1,0 +1,25 @@
+# App image for self-hosting (Podman or Docker). Build from the repo root:
+#   podman build -f deploy/Containerfile \
+#     --build-arg VITE_SUPABASE_URL=https://riesgos.example.com \
+#     --build-arg VITE_SUPABASE_PUBLISHABLE_KEY=<anon key> -t riesgo-app .
+# The VITE_* values are compiled into the browser code, so build one image per public URL.
+
+FROM docker.io/oven/bun:1.3 AS build
+WORKDIR /src
+COPY package.json bun.lock bunfig.toml ./
+RUN bun install --frozen-lockfile
+COPY . .
+ARG VITE_SUPABASE_URL
+ARG VITE_SUPABASE_PUBLISHABLE_KEY
+RUN test -n "$VITE_SUPABASE_URL" && test -n "$VITE_SUPABASE_PUBLISHABLE_KEY" \
+  || (echo "VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY build args are required" && exit 1)
+# node-server instead of Lovable's default Cloudflare target.
+RUN NITRO_PRESET=node-server bun run build
+
+FROM docker.io/library/node:22-alpine
+WORKDIR /app
+ENV NODE_ENV=production HOST=0.0.0.0 PORT=3000
+COPY --from=build /src/.output ./.output
+USER node
+EXPOSE 3000
+CMD ["node", ".output/server/index.mjs"]

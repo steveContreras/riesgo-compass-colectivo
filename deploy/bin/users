@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# Manage accounts on a self-hosted install. Run from anywhere in the repo.
+#   deploy/bin/users create EMAIL [--admin-of "Organization name"]   # asks for the password
+#   deploy/bin/users password EMAIL                                  # asks for the new password
+#   deploy/bin/users list
+# --admin-of creates the organization if missing (with default categories), makes the user its admin
+# and their active organization. Other members are added from the app (Admin → Users).
+# Set COMPOSE to use another engine, e.g. COMPOSE="docker compose -f deploy/compose.yaml --env-file deploy/stack.env".
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+COMPOSE=${COMPOSE:-"podman compose -f deploy/compose.yaml --env-file deploy/stack.env"}
+cmd=${1:-}; email=${2:-}
+ask_password() {
+  if [ -z "${PASSWORD:-}" ]; then
+    read -rsp "Password for $email: " PASSWORD; echo
+    read -rsp "Repeat: " again; echo
+    [ "$PASSWORD" = "$again" ] || { echo "passwords differ" >&2; exit 1; }
+  fi
+  export PASSWORD
+}
+tools() { $COMPOSE run --rm -T -e PASSWORD tools "$@"; }
+
+case "$cmd" in
+  create)
+    [ -n "$email" ] || { echo "usage: users create EMAIL [--admin-of ORG]" >&2; exit 1; }
+    org=""; [ "${3:-}" = "--admin-of" ] && org=${4:?--admin-of needs a name}
+    ask_password
+    tools create "$email"
+    if [ -n "$org" ]; then
+      $COMPOSE exec -T db psql -U postgres -v ON_ERROR_STOP=1 -q -1 -v email="$email" -v org="$org" <<'SQL'
+insert into public.organizations (name, template, created_by)
+  select :'org', 'blank', (select id from auth.users where lower(email) = lower(:'email'))
+  where not exists (select 1 from public.organizations where name = :'org');
+select set_config('selfhost.org', (select id::text from public.organizations where name = :'org' order by created_at limit 1), true) \gset
+select public.seed_reference(:'set_config'::uuid)
+  where not exists (select 1 from public.impact_categories where organization_id = :'set_config'::uuid);
+insert into public.organization_members (organization_id, user_id, role)
+  select :'set_config'::uuid, id, 'admin' from auth.users where lower(email) = lower(:'email')
+  on conflict (organization_id, user_id) do update set role = 'admin';
+update public.profiles set current_org_id = :'set_config'::uuid
+  where id = (select id from auth.users where lower(email) = lower(:'email'));
+SQL
+      echo "$email is admin of \"$org\""
+    fi
+    ;;
+  password) [ -n "$email" ] || { echo "usage: users password EMAIL" >&2; exit 1; }; ask_password; tools password "$email" ;;
+  list) tools list ;;
+  *) sed -n '2,10p' "$0"; exit 1 ;;
+esac
