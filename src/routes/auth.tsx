@@ -1,4 +1,6 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { cellLevel, levelDef } from "@/lib/scoring";
+import { DEFAULT_SCALE } from "@/lib/scale-default";
 import { useState } from "react";
 import { z } from "zod";
 import { toast } from "sonner";
@@ -71,9 +73,9 @@ function AuthPage() {
           <h1 className="text-5xl leading-tight">{t("tagline")}</h1>
           <div className="mt-8 grid w-64 grid-cols-5 gap-1">
             {Array.from({ length: 25 }, (_, k) => {
-              const p = (k % 5) + 1, i = 5 - Math.floor(k / 5), s = p * i;
-              const c = s >= 15 ? "bg-level-critico" : s >= 10 ? "bg-level-alto" : s >= 5 ? "bg-level-medio" : "bg-level-bajo";
-              return <div key={k} className={`aspect-square rounded-sm ${c}`} />;
+              // The bank's grid: probability on the vertical axis, severity on the horizontal one.
+              const sev = (k % 5) + 1, prob = 5 - Math.floor(k / 5);
+              return <div key={k} className="aspect-square rounded-sm" style={{ backgroundColor: levelDef(DEFAULT_SCALE, cellLevel(DEFAULT_SCALE, prob, sev)).color }} />;
             })}
           </div>
         </div>

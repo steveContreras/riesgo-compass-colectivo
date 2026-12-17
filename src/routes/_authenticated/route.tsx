@@ -25,7 +25,7 @@ function Layout() {
   const { data: notes } = useQuery(notificationsQuery);
   const unread = (notes ?? []).filter((n) => !n.read).length;
   const switchOrg = useSwitchOrg();
-  const fallbackOrg = !me?.org ? me?.memberships[0]?.id : undefined;
+  const fallbackOrg = !me?.org && !me?.homeOrg ? me?.memberships[0]?.id : undefined;
   useEffect(() => { if (fallbackOrg) void switchOrg(fallbackOrg); }, [fallbackOrg]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function signOut() {
@@ -46,26 +46,29 @@ function Layout() {
             <Link to="/panel" className={link} activeProps={active}>{t("navPanel")}</Link>
             <Link to="/riesgos" className={link} activeProps={active} activeOptions={{ exact: true }}>{t("navRisks")}</Link>
             <Link to="/riesgos/nuevo" className={link} activeProps={active}>{t("navNew")}</Link>
+            <Link to="/eventos" className={link} activeProps={active}>{t("navEvents")}</Link>
+            <Link to="/planes" className={link} activeProps={active}>{t("navPlans")}</Link>
+            {me?.isStaff && <Link to="/controles" className={link} activeProps={active}>{t("navControls")}</Link>}
             <Link to="/alertas" className={link} activeProps={active}>
-              {t("navAlerts")}{unread > 0 && <span className="ml-1 rounded-full bg-level-critico px-1.5 text-xs text-primary-foreground">{unread}</span>}
+              {t("navAlerts")}{unread > 0 && <span className="ml-1 rounded-full bg-destructive px-1.5 text-xs text-primary-foreground">{unread}</span>}
             </Link>
-            {me?.isAdmin && <Link to="/admin" className={link} activeProps={active}>{t("navAdmin")}</Link>}
+            {me?.isStaff && <Link to="/admin" className={link} activeProps={active}>{t("navAdmin")}</Link>}
           </nav>
           <div className="ml-auto flex items-center gap-2 text-sm">
-            {me?.org && (
+            {me?.org && !me.homeOrg && (
               <select aria-label={t("switchOrg")} className="h-8 max-w-48 truncate rounded border border-primary-foreground/30 bg-primary px-2 text-primary-foreground" value={me.org.id}
                 onChange={(e) => (e.target.value === "__manage" ? navigate({ to: "/organizaciones" }) : switchOrg(e.target.value))}>
                 {me.memberships.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
                 <option value="__manage">{t("newOrg")}…</option>
               </select>
             )}
-            <span className="hidden opacity-75 sm:inline">{me?.profile?.full_name ?? me?.email} · {me?.isAdmin ? t("admin") : t("owner")}</span>
+            <span className="hidden opacity-75 sm:inline">{me?.profile?.full_name ?? me?.email} · {me?.isAdmin ? t("admin") : me?.isStaff ? t("analyst") : t("owner")}</span>
             <Button size="sm" variant="ghost" className="text-primary-foreground hover:bg-primary-foreground/15 hover:text-primary-foreground" onClick={() => setLang(lang === "es" ? "en" : "es")}>{lang === "es" ? "EN" : "ES"}</Button>
             <Button size="sm" variant="secondary" onClick={signOut}>{t("signOut")}</Button>
           </div>
         </div>
       </header>
-      <main className="mx-auto max-w-7xl px-4 py-8">{me && !me.org && me.memberships.length === 0 ? <OrgManager firstTime /> : me?.org ? <Outlet /> : null}</main>
+      <main className="mx-auto max-w-7xl px-4 py-8">{me && !me.org && me.homeOrg ? <p className="rounded border bg-card p-6">{t("noAccess")}</p> : me && !me.org && me.memberships.length === 0 ? <OrgManager firstTime /> : me?.org ? <Outlet /> : null}</main>
     </div>
   );
 }

@@ -62,10 +62,7 @@
   --color-chart-3: var(--chart-3);
   --color-chart-4: var(--chart-4);
   --color-chart-5: var(--chart-5);
-  --color-level-bajo: var(--level-bajo);
-  --color-level-medio: var(--level-medio);
-  --color-level-alto: var(--level-alto);
-  --color-level-critico: var(--level-critico);
+  --color-warning: var(--warning);
   --font-sans: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
   --font-display: "Fraunces", ui-serif, Georgia, serif;
   --color-sidebar: var(--sidebar);
@@ -99,10 +96,7 @@
   --border: oklch(0.89 0.012 85);
   --input: oklch(0.89 0.012 85);
   --ring: oklch(0.5 0.08 255);
-  --level-bajo: oklch(0.72 0.14 150);
-  --level-medio: oklch(0.86 0.15 95);
-  --level-alto: oklch(0.74 0.16 55);
-  --level-critico: oklch(0.58 0.21 25);
+  --warning: oklch(0.74 0.16 55);
   --chart-1: oklch(0.646 0.222 41.116);
   --chart-2: oklch(0.6 0.118 184.704);
   --chart-3: oklch(0.398 0.07 227.392);
@@ -120,10 +114,7 @@
 
 .dark {
   color-scheme: dark;
-  --level-bajo: oklch(0.6 0.14 150);
-  --level-medio: oklch(0.75 0.15 95);
-  --level-alto: oklch(0.65 0.16 55);
-  --level-critico: oklch(0.55 0.21 25);
+  --warning: oklch(0.65 0.16 55);
   --background: oklch(0.129 0.042 264.695);
   --foreground: oklch(0.984 0.003 247.858);
   --card: oklch(0.208 0.042 265.755);

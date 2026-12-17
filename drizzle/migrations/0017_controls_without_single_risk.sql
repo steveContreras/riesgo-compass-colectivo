@@ -1,0 +1,1 @@
+ALTER TABLE public.controls ALTER COLUMN risk_id DROP NOT NULL;

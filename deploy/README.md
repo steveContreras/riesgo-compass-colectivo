@@ -47,6 +47,10 @@ deploy/bin/users list
 Admins add other members to their organization in the app (Admin → Users) by email; the account itself
 is created with `users create` (or, later, by the first Entra ID sign-in).
 
+To make the bank's organization the only one (new accounts join it as members without a department, and
+sample organizations are no longer created), run once in the database, with the organization's id:
+`select public.set_home_organization('<organization id>');` (`null` switches it off).
+
 ## Upgrade
 
 `git pull` (a tag), then `up -d --build`: `migrate` applies only new migrations and seed files.

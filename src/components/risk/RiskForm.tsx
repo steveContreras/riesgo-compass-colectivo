@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Archive, ArchiveRestore, Plus, Trash2 } from "lucide-react";
+import { Archive, ArchiveRestore, Link2, Pencil, Plus, Undo2, Unlink } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import type { Tables } from "@/integrations/supabase/types";
 import { Button } from "@/components/ui/button";
@@ -11,48 +11,135 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { LevelBadge } from "./LevelBadge";
-import { useI18n, type TKey } from "@/lib/i18n";
-import { asImpacts } from "@/lib/queries";
-import { scoreRisk } from "@/lib/scoring";
+import { ControlDialog, ControlStats, controlError, draftFields, emptyDraft, toDraft, type ControlDraft } from "@/components/controls/ControlEditor";
+import { useI18n } from "@/lib/i18n";
+import { controlsQuery, risksQuery, type CatalogControl, type RefData } from "@/lib/queries";
+import { areaUnit, codeName, eventTypePath, normName, procUnit } from "@/lib/catalogs";
+import { asImpacts, unitCompany, unitScale } from "@/lib/method";
+import { needsActionPlan, pct, scoreRisk } from "@/lib/scoring";
 
-type Ref = {
-  areas: Tables<"areas">[];
-  processes: Tables<"processes">[];
-  impacts: Array<Tables<"impact_categories"> & { weight: number }>;
-  riskCategories: Tables<"risk_categories">[];
-};
-type Me = { id: string; isAdmin: boolean; profile: { area_id: string | null } | null };
-type ControlDraft = { description: string; design: number; effectiveness: number; annual_cost: string };
+type Ref = RefData;
+type Me = { id: string; isStaff: boolean; profile: { area_id: string | null } | null };
 type Risk = Tables<"risks"> & { controls: Tables<"controls">[] };
+/** Starting values for a new risk, e.g. one created from a reported event. */
+export type RiskPrefill = Partial<Pick<Tables<"risks">, "area_id" | "process_id" | "category_id" | "event_type_id" | "activity" | "risk" | "cause" | "consequence">>;
 
 const FIELDS = ["activity", "risk", "cause", "consequence"] as const;
+const TREATMENTS = ["evitar", "mitigar", "compartir", "aceptar"] as const;
 const sel = "h-9 w-full rounded border bg-card px-2 text-sm disabled:opacity-60";
 
-export function RiskForm({ risk, me, ref }: { risk: Risk | null; me: Me; ref: Ref }) {
+export function RiskForm({ risk, me, ref, prefill, onCreated, hasPlan = false, locked = false }: {
+  risk: Risk | null; me: Me; ref: Ref; prefill?: RiskPrefill;
+  /** Whether the risk has an action plan that is pending, in progress or completed. */
+  hasPlan?: boolean;
+  /** Another analyst has this risk: it is shown read-only (the database refuses the changes too). */
+  locked?: boolean;
+  /** Runs after a new risk is inserted, before navigating to it. */
+  onCreated?: (created: { id: string; code: number | null }) => Promise<void>;
+}) {
   const { t, loc } = useI18n();
   const navigate = useNavigate();
   const qc = useQueryClient();
-  const [areaId, setAreaId] = useState(risk?.area_id ?? me.profile?.area_id ?? ref.areas[0]?.id ?? "");
-  const [processId, setProcessId] = useState(risk?.process_id ?? "");
-  const [categoryId, setCategoryId] = useState(risk?.category_id ?? "");
+  const [areaId, setAreaId] = useState(risk?.area_id ?? prefill?.area_id ?? me.profile?.area_id ?? ref.areas.find((a) => a.active)?.id ?? "");
+  const [unitId, setUnitId] = useState(risk?.management_unit_id ?? areaUnit(ref, areaId) ?? "");
+  const [processId, setProcessId] = useState(risk?.process_id ?? prefill?.process_id ?? "");
+  const [eventTypeId, setEventTypeId] = useState(risk?.event_type_id ?? prefill?.event_type_id ?? "");
+  const [categoryId, setCategoryId] = useState(risk?.category_id ?? eventTypePath(ref, prefill?.event_type_id).categoryId ?? prefill?.category_id ?? "");
+  // New risks start as Operacional (prefix RO) when the organization has that type.
+  const [riskTypeId, setRiskTypeId] = useState(risk ? (risk.risk_type_id ?? "") : (ref.riskTypes.find((x) => x.active && x.code_prefix === "RO")?.id ?? ""));
+  const [factorId, setFactorId] = useState(risk?.factor_id ?? "");
+  const [lineId, setLineId] = useState(risk?.business_line_id ?? "");
+  const [treatment, setTreatment] = useState(risk?.treatment ?? "");
+  const [bankCode, setBankCode] = useState(risk?.external_code ?? "");
+  const [archiving, setArchiving] = useState(false);
+  const [archiveReason, setArchiveReason] = useState("");
+  const [mergeId, setMergeId] = useState("");
+  const { data: allRisks } = useQuery({ ...risksQuery, enabled: archiving });
   const [text, setText] = useState<Record<(typeof FIELDS)[number], string>>({
-    activity: risk?.activity ?? "", risk: risk?.risk ?? "", cause: risk?.cause ?? "", consequence: risk?.consequence ?? "",
+    activity: risk?.activity ?? prefill?.activity ?? "", risk: risk?.risk ?? prefill?.risk ?? "",
+    cause: risk?.cause ?? prefill?.cause ?? "", consequence: risk?.consequence ?? prefill?.consequence ?? "",
   });
   const [probability, setProbability] = useState(risk?.probability ?? 1);
   const [impacts, setImpacts] = useState<Record<string, number>>(asImpacts(risk?.impacts));
-  const [controls, setControls] = useState<ControlDraft[]>(
-    (risk?.controls ?? []).map((c) => ({ description: c.description, design: c.design, effectiveness: c.effectiveness, annual_cost: c.annual_cost?.toString() ?? "" })),
-  );
+  // Controls are a shared catalog: the risk keeps links to saved controls, plus new ones that are created when the risk is saved.
+  const [linkIds, setLinkIds] = useState<string[]>((risk?.controls ?? []).map((c) => c.id));
+  const [newControls, setNewControls] = useState<ControlDraft[]>([]);
+  const [editing, setEditing] = useState<{ saved: CatalogControl } | { draft: number | null } | null>(null);
+  const [linkQ, setLinkQ] = useState("");
+  const [linking, setLinking] = useState(false);
+  const { data: catalog } = useQuery(controlsQuery);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
 
-  const canEdit = me.isAdmin || !risk || risk.status === "borrador";
-  const needsReason = !!risk && me.isAdmin && (risk.status !== "borrador" || risk.created_by !== me.id);
-  const score = scoreRisk({ probability, impacts, controls }, ref.impacts);
+  const canEdit = !locked && (me.isStaff || !risk || risk.status === "borrador");
+  const needsReason = !!risk && me.isStaff && (risk.status !== "borrador" || risk.created_by !== me.id);
+  // Risk returns a submitted or validated risk to the owner who wrote it; the owner can then edit it as a draft.
+  const canSendBack = !!risk && me.isStaff && risk.status !== "borrador" && risk.created_by !== me.id;
+  // The risk is valued with the scale set of its management unit's company.
+  const scale = unitScale(ref, unitId);
+  const company = unitCompany(ref, unitId);
+  // Saved controls are read from the catalog so an edit shows at once; until it loads, from the risk itself.
+  const linked: CatalogControl[] = linkIds.flatMap((id) => {
+    const c = catalog?.find((x) => x.id === id) ?? risk?.controls.find((x) => x.id === id);
+    return c ? [{ usage: 1, ...c }] : [];
+  });
+  const score = scoreRisk({ probability, impacts, controls: [...linked, ...newControls] }, scale);
+  // Checked here, not in the database, because scores are computed in scoring.ts. Uses the values in the form.
+  const planMissing = !!risk && needsActionPlan(scale, score.residualLevel) && !hasPlan;
+  const linkOptions = (catalog ?? []).filter((c) => c.active && !linkIds.includes(c.id)
+    && (!linkQ.trim() || normName(`${c.code ?? ""} ${c.name}`).includes(normName(linkQ)))).slice(0, 8);
+
+  // Inactive catalog entries are offered only when this risk already uses them.
+  const live = <T extends { id: string; active: boolean }>(list: T[], current: string) => list.filter((x) => x.active || x.id === current);
+  const deptOptions = live(ref.areas, areaId).filter((a) => !unitId || a.management_unit_id === unitId);
+  const procOptions = live(ref.processes, processId).filter((p) =>
+    (unitId ? procUnit(ref, p) === unitId : !p.area_id || p.area_id === areaId) && (me.isStaff || !p.area_id || p.area_id === areaId));
+  const picked = eventTypePath(ref, eventTypeId);
+  const l3Options = live(ref.eventTypes, eventTypeId).filter((e) => e.level === 3 && (!categoryId || eventTypePath(ref, e.id).categoryId === categoryId));
+
+  /** Keeps the department inside the chosen management unit. */
+  function alignArea(unit: string, keep: string) {
+    if (!unit || areaUnit(ref, keep) === unit) return keep;
+    return ref.areas.find((a) => a.active && a.management_unit_id === unit)?.id ?? "";
+  }
+  function pickUnit(v: string) {
+    setUnitId(v);
+    setAreaId(alignArea(v, areaId));
+    const p = ref.processes.find((x) => x.id === processId);
+    if (p && v && procUnit(ref, p) !== v) setProcessId("");
+  }
+  function pickArea(v: string) {
+    setAreaId(v);
+    const u = areaUnit(ref, v);
+    if (u) setUnitId(u);
+    const p = ref.processes.find((x) => x.id === processId);
+    if (p && ((p.area_id && p.area_id !== v) || (u && procUnit(ref, p) !== u))) setProcessId("");
+  }
+  /** A procedure brings its management unit, and its department when it has one. */
+  function pickProcess(v: string) {
+    setProcessId(v);
+    const p = ref.processes.find((x) => x.id === v);
+    if (!p) return;
+    const u = procUnit(ref, p) ?? "";
+    if (u) setUnitId(u);
+    if (me.isStaff) setAreaId(p.area_id ?? alignArea(u, areaId));
+  }
+  function pickLevel1(v: string) {
+    setCategoryId(v);
+    if (eventTypeId && picked.categoryId !== v) setEventTypeId("");
+  }
+  function pickLevel3(v: string) {
+    setEventTypeId(v);
+    const cat = eventTypePath(ref, v).categoryId;
+    if (cat) setCategoryId(cat);
+  }
 
   async function save(action: "draft" | "submit" | "save" | "validate") {
     if (!text.risk.trim()) { toast.error(`${t("risk")}?`); return; }
+    if (!areaId) { toast.error(t("areaRequired")); return; }
     if (needsReason && !reason.trim()) { toast.error(t("reasonRequired")); return; }
+    // 0 is "No aplica": a risk is submitted or validated only with at least one dimension rated.
+    if ((action === "submit" || action === "validate") && !scale.dimensions.some((d) => d.active && (impacts[d.id] ?? 0) > 0)) { toast.error(t("rateOneImpact")); return; }
     setBusy(true);
     try {
       const fields = {
@@ -60,50 +147,43 @@ export function RiskForm({ risk, me, ref }: { risk: Risk | null; me: Me; ref: Re
         activity: text.activity.trim().slice(0, 2000), risk: text.risk.trim().slice(0, 2000),
         cause: text.cause.trim().slice(0, 2000), consequence: text.consequence.trim().slice(0, 2000),
         probability, impacts,
+        management_unit_id: unitId || null, risk_type_id: riskTypeId || null, event_type_id: eventTypeId || null, factor_id: factorId || null,
+        business_line_id: lineId || null, treatment: treatment || null, external_code: bankCode.trim().slice(0, 60) || null,
       };
       const status = action === "submit" ? "enviado" : action === "validate" ? "validado" : action === "draft" ? "borrador" : (risk?.status ?? "borrador");
-      const controlRows = (id: string) => controls.filter((c) => c.description.trim()).map((c) => ({
-        risk_id: id, description: c.description.trim().slice(0, 1000), design: c.design, effectiveness: c.effectiveness,
-        annual_cost: c.annual_cost ? Number(c.annual_cost) : null,
-      }));
-      let id = risk?.id;
-      if (!id) {
-        const { data, error } = await supabase.from("risks").insert({ ...fields, created_by: me.id, status: "borrador" }).select("id").single();
-        if (error) throw error;
-        id = data.id;
-      } else {
-        const del = await supabase.from("controls").delete().eq("risk_id", id);
-        if (del.error) throw del.error;
-      }
-      const rows = controlRows(id);
-      if (rows.length) {
-        const ins = await supabase.from("controls").insert(rows);
-        if (ins.error) throw ins.error;
-      }
-      // The database writes the history entry from change_reason; the browser never inserts it.
-      const up = await supabase.from("risks").update({
-        ...fields, status, ...(me.isAdmin ? { needs_review: false } : {}),
-        ...(needsReason ? { change_reason: reason.trim().slice(0, 1000) } : {}),
-      }).eq("id", id);
-      if (up.error) throw up.error;
+      // One database call saves the risk and its controls together and writes the history; a refused save changes nothing.
+      const { data, error } = await supabase.rpc("save_risk", {
+        ...(risk ? { p_risk: risk.id } : {}),
+        p_fields: fields,
+        p_controls: [...linkIds.map((id) => ({ id })), ...newControls.filter((c) => c.name.trim()).map(draftFields)],
+        p_status: status,
+        ...(needsReason ? { p_reason: reason.trim().slice(0, 1000) } : {}),
+        p_clear_review: me.isStaff,
+      });
+      if (error) throw error;
+      const saved = data?.[0];
+      if (!saved) throw new Error("Error");
+      const id = saved.id;
+      const created = risk ? null : saved;
+      if (created && onCreated) await onCreated(created);
       await qc.invalidateQueries();
       toast.success(t("saved"));
       setReason("");
       if (!risk) navigate({ to: "/riesgos/$riskId", params: { riskId: id } });
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Error");
+      toast.error(controlError(e instanceof Error ? e.message : "Error", t));
     } finally {
       setBusy(false);
     }
   }
 
-  async function toggleArchive() {
+  /** Sends only the status change: edits in the form are not saved, so the owner gets back what they submitted. */
+  async function sendBack() {
     if (!risk) return;
-    if (needsReason && !reason.trim()) { toast.error(t("reasonRequired")); return; }
+    if (!reason.trim()) { toast.error(t("sendBackNeedsComment")); return; }
     setBusy(true);
     const { error } = await supabase.from("risks").update({
-      archived_at: risk.archived_at ? null : new Date().toISOString(),
-      ...(needsReason ? { change_reason: reason.trim().slice(0, 1000) } : {}),
+      status: "borrador", change_reason: (t("returnedPrefix") + reason.trim()).slice(0, 1000),
     }).eq("id", risk.id);
     setBusy(false);
     if (error) { toast.error(error.message); return; }
@@ -112,97 +192,273 @@ export function RiskForm({ risk, me, ref }: { risk: Risk | null; me: Me; ref: Re
     setReason("");
   }
 
-  const scaleOpts = (prefix: "prob" | "imp" | "q", n: number) =>
-    Array.from({ length: n }, (_, k) => <option key={k} value={k + 1}>{k + 1} · {t(`${prefix}_${k + 1}` as TKey)}</option>);
+  /** Archiving records why: removed, or merged into another risk (which the risk page then links to). */
+  async function toggleArchive() {
+    if (!risk) return;
+    const archive = !risk.archived_at;
+    // The panel asks for everything the change needs, the change reason included.
+    if (!archiving && (archive || (needsReason && !reason.trim()))) { setArchiving(true); return; }
+    if (archive && archiveReason !== "eliminado" && archiveReason !== "unificado") { toast.error(t("archiveNeedsReason")); return; }
+    if (archive && archiveReason === "unificado" && !mergeId) { toast.error(t("mergeNeedsTarget")); return; }
+    if (needsReason && !reason.trim()) { toast.error(t("reasonRequired")); return; }
+    setBusy(true);
+    const { error } = await supabase.from("risks").update({
+      archived_at: archive ? new Date().toISOString() : null,
+      archive_reason: archive ? archiveReason : null, merged_into: archive && archiveReason === "unificado" ? mergeId : null,
+      ...(needsReason ? { change_reason: reason.trim().slice(0, 1000) } : {}),
+    }).eq("id", risk.id);
+    setBusy(false);
+    if (error) { toast.error(error.message); return; }
+    await qc.invalidateQueries();
+    toast.success(t("saved"));
+    setReason("");
+    setArchiving(false);
+  }
+
+  const cellNote = (p: number, pPct: number, sv: number, sPct: number) =>
+    `${t("probability")} ${p} (${pct(pPct)}) × ${t("severity")} ${sv} (${pct(sPct)}) · ${t("cell")} ${p}-${sv}`;
 
   return (
-    <div className="space-y-6">
-      {!canEdit && <p className="rounded border border-level-alto bg-level-alto/15 p-3 text-sm">{t("readOnly")}</p>}
+    <div id="risk-form" className="space-y-6">
+      {!canEdit && <p data-testid="read-only-note" className="rounded border border-warning bg-warning/15 p-3 text-sm">{locked ? t("takenByOther") : t("readOnly")}</p>}
       <fieldset disabled={!canEdit || busy} className="space-y-6">
         <Card>
           <CardHeader><CardTitle className="text-lg">{t("identification")}</CardTitle></CardHeader>
           <CardContent className="grid gap-4 md:grid-cols-3">
             <div className="space-y-1.5">
+              <Label htmlFor="unit">{t("unit")}</Label>
+              <select id="unit" className={sel} value={unitId} disabled={!me.isStaff} onChange={(e) => pickUnit(e.target.value)}>
+                <option value="">{t("choose")}</option>
+                {live(ref.units, unitId).map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
+              </select>
+            </div>
+            <div className="space-y-1.5">
               <Label htmlFor="area">{t("area")}</Label>
-              <select id="area" className={sel} value={areaId} disabled={!me.isAdmin} onChange={(e) => { setAreaId(e.target.value); setProcessId(""); }}>
-                {ref.areas.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+              <select id="area" className={sel} value={areaId} disabled={!me.isStaff} onChange={(e) => pickArea(e.target.value)}>
+                {!areaId && <option value="">{t("choose")}</option>}
+                {deptOptions.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
               </select>
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="process">{t("process")}</Label>
-              <select id="process" className={sel} value={processId} onChange={(e) => setProcessId(e.target.value)}>
+              <select id="process" className={sel} value={processId} onChange={(e) => pickProcess(e.target.value)}>
                 <option value="">{t("choose")}</option>
-                {ref.processes.filter((p) => p.area_id === areaId).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-              </select>
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="category">{t("category")}</Label>
-              <select id="category" className={sel} value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>
-                <option value="">{t("choose")}</option>
-                {ref.riskCategories.map((c) => <option key={c.id} value={c.id}>{loc(c.name)}</option>)}
+                {procOptions.map((p) => <option key={p.id} value={p.id}>{codeName(p)}</option>)}
               </select>
             </div>
             {FIELDS.map((f) => (
-              <div key={f} className={f === "risk" || f === "activity" ? "space-y-1.5 md:col-span-3" : "space-y-1.5 md:col-span-3 lg:col-span-3"}>
+              <div key={f} className="space-y-1.5 md:col-span-3">
                 <Label htmlFor={f}>{t(f)}</Label>
                 <Textarea id={f} rows={2} value={text[f]} onChange={(e) => setText({ ...text, [f]: e.target.value })} />
               </div>
             ))}
+            <div className="space-y-1.5">
+              <Label htmlFor="risk-type">{t("riskType")}</Label>
+              <select id="risk-type" className={sel} value={riskTypeId} onChange={(e) => setRiskTypeId(e.target.value)}>
+                <option value="">{t("choose")}</option>
+                {live(ref.riskTypes, riskTypeId).map((x) => <option key={x.id} value={x.id}>{[x.code_prefix, loc(x.name)].filter(Boolean).join(" · ")}</option>)}
+              </select>
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="category">{t("category")}</Label>
+              <select id="category" className={sel} value={categoryId} onChange={(e) => pickLevel1(e.target.value)}>
+                <option value="">{t("choose")}</option>
+                {ref.riskCategories.map((c) => <option key={c.id} value={c.id}>{loc(c.name)}</option>)}
+              </select>
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="event-type">{t("eventL3")}</Label>
+              <select id="event-type" className={sel} value={eventTypeId} onChange={(e) => pickLevel3(e.target.value)}>
+                <option value="">{t("choose")}</option>
+                {l3Options.map((e) => <option key={e.id} value={e.id}>{codeName(e)}</option>)}
+              </select>
+              {picked.l2 && <p className="text-xs text-muted-foreground" data-testid="event-l2">{t("eventL2")}: {codeName(picked.l2)}</p>}
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="factor">{t("factor")}</Label>
+              <select id="factor" className={sel} value={factorId} onChange={(e) => setFactorId(e.target.value)}>
+                <option value="">{t("choose")}</option>
+                {live(ref.factors, factorId).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+              </select>
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="line">{t("businessLine")}</Label>
+              <select id="line" className={sel} value={lineId} onChange={(e) => setLineId(e.target.value)}>
+                <option value="">{t("choose")}</option>
+                {live(ref.businessLines, lineId).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+              </select>
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="treatment">{t("treatment")}</Label>
+              <select id="treatment" className={sel} value={treatment} onChange={(e) => setTreatment(e.target.value)}>
+                <option value="">{t("choose")}</option>
+                {TREATMENTS.map((x) => <option key={x} value={x}>{t(`treatment_${x}`)}</option>)}
+              </select>
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="bank-code">{t("bankCode")}</Label>
+              <Input id="bank-code" value={bankCode} maxLength={60} onChange={(e) => setBankCode(e.target.value)} />
+            </div>
           </CardContent>
         </Card>
 
         <Card>
           <CardHeader className="flex-row items-center justify-between space-y-0">
             <CardTitle className="text-lg">{t("valuation")}</CardTitle>
-            <LevelBadge level={score.inherentLevel} score={score.inherent} />
+            {company && <span className="text-sm text-muted-foreground" data-testid="risk-company">{t("company")}: {company.name}</span>}
           </CardHeader>
           <CardContent className="grid gap-4 md:grid-cols-2">
             <div className="space-y-1.5 md:col-span-2">
               <Label htmlFor="prob">{t("probability")}</Label>
-              <select id="prob" className={sel} value={probability} onChange={(e) => setProbability(Number(e.target.value))}>{scaleOpts("prob", 5)}</select>
+              <select id="prob" className={sel} value={probability} onChange={(e) => setProbability(Number(e.target.value))}>
+                {scale.probability.map((l, k) => <option key={k} value={k + 1}>{k + 1} · {loc(l.name)} · {pct(l.value)}</option>)}
+              </select>
+              <p className="text-xs text-muted-foreground" data-testid="prob-desc">{loc(scale.probability[probability - 1]?.description)}</p>
             </div>
-            {ref.impacts.map((c) => (
-              <div key={c.id} className="space-y-1.5">
-                <Label htmlFor={`imp-${c.id}`}>{t("impact")} {loc(c.name).toLowerCase()} <span className="text-muted-foreground">({c.weight})</span></Label>
-                <select id={`imp-${c.id}`} className={sel} value={impacts[c.id] ?? 1} onChange={(e) => setImpacts({ ...impacts, [c.id]: Number(e.target.value) })}>{scaleOpts("imp", 5)}</select>
+            {scale.dimensions.filter((d) => d.active || (impacts[d.id] ?? 0) > 0).map((d) => {
+              const v = impacts[d.id] ?? 0;
+              return (
+                <div key={d.id} className="space-y-1.5">
+                  <Label htmlFor={`imp-${d.id}`}>{t("impact")} {loc(d.name).toLowerCase()} <span className="text-muted-foreground">({d.weight})</span></Label>
+                  <select id={`imp-${d.id}`} className={sel} value={v} onChange={(e) => setImpacts({ ...impacts, [d.id]: Number(e.target.value) })}>
+                    <option value={0}>0 · {t("notApplicable")}</option>
+                    {/* A level that was turned off is offered only when this risk already has it. */}
+                    {d.levels.map((l, k) => (l.active || v === k + 1 ? <option key={k} value={k + 1}>{k + 1} · {loc(scale.severityNames[k])}</option> : null))}
+                  </select>
+                  <p className="min-h-4 text-xs text-muted-foreground" data-testid={`imp-desc-${d.id}`}>{v > 0 ? loc(d.levels[v - 1]?.description) : ""}</p>
+                </div>
+              );
+            })}
+            <div className="grid gap-3 md:col-span-2 md:grid-cols-2">
+              <div className="space-y-1 rounded border p-3 text-sm" data-testid="score-inherent">
+                <p className="flex items-center justify-between gap-2"><span className="font-medium">{t("inherent")}</span><LevelBadge scale={scale} level={score.inherentLevel} /></p>
+                <p className="text-xs text-muted-foreground">{cellNote(score.probabilityLevel, score.probabilityPct, score.severityLevel, score.severityPct)}</p>
               </div>
-            ))}
+              <div className="space-y-1 rounded border p-3 text-sm" data-testid="score-residual">
+                <p className="flex items-center justify-between gap-2"><span className="font-medium">{t("residual")}</span><LevelBadge scale={scale} level={score.residualLevel} /></p>
+                <p className="text-xs text-muted-foreground">{cellNote(score.residualProbabilityLevel, score.residualProbabilityPct, score.residualSeverityLevel, score.residualSeverityPct)}</p>
+              </div>
+            </div>
           </CardContent>
         </Card>
 
         <Card>
           <CardHeader className="flex-row items-center justify-between space-y-0">
             <CardTitle className="text-lg">{t("controls")}</CardTitle>
-            <div className="flex items-center gap-2 text-sm"><span className="text-muted-foreground">{t("residual")}</span><LevelBadge level={score.residualLevel} score={score.residual} /></div>
+            <div className="flex items-center gap-2 text-sm"><span className="text-muted-foreground">{t("residual")}</span><LevelBadge scale={scale} level={score.residualLevel} /></div>
           </CardHeader>
-          <CardContent className="space-y-4">
-            {controls.map((c, k) => {
-              const set = (patch: Partial<ControlDraft>) => setControls(controls.map((x, j) => (j === k ? { ...x, ...patch } : x)));
-              return (
-                <div key={k} className="grid gap-3 rounded border p-3 md:grid-cols-[minmax(0,2fr)_repeat(3,minmax(0,1fr))_auto]">
-                  <Input aria-label={t("controlDesc")} placeholder={t("controlDesc")} value={c.description} onChange={(e) => set({ description: e.target.value })} />
-                  <select aria-label={t("design")} className={sel} value={c.design} onChange={(e) => set({ design: Number(e.target.value) })}>{Array.from({ length: 3 }, (_, n) => <option key={n} value={n + 1}>{t("design")}: {t(`q_${n + 1}` as TKey)}</option>)}</select>
-                  <select aria-label={t("effectiveness")} className={sel} value={c.effectiveness} onChange={(e) => set({ effectiveness: Number(e.target.value) })}>{Array.from({ length: 3 }, (_, n) => <option key={n} value={n + 1}>{t("effectiveness")}: {t(`q_${n + 1}` as TKey)}</option>)}</select>
-                  <Input aria-label={t("annualCost")} placeholder={t("annualCost")} inputMode="decimal" value={c.annual_cost} onChange={(e) => set({ annual_cost: e.target.value.replace(/[^\d.]/g, "") })} />
-                  <Button type="button" variant="ghost" size="icon" aria-label={t("delete")} onClick={() => setControls(controls.filter((_, j) => j !== k))}><Trash2 /></Button>
+          <CardContent className="space-y-3">
+            {linked.length + newControls.length === 0 && <p className="text-sm text-muted-foreground">{t("noControls")}</p>}
+            {linked.map((c) => (
+              <div key={c.id} data-testid="control-row" className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2 rounded border p-3 text-sm">
+                <div className="min-w-0 space-y-1">
+                  <p className="break-words font-medium">{c.code && <span className="mr-2 rounded bg-muted px-1.5 py-0.5 font-mono text-xs">{c.code}</span>}{c.name}
+                    {!c.active && <span className="ml-2 rounded border border-dashed px-1.5 text-xs font-normal text-muted-foreground">{t("inactive")}</span>}</p>
+                  <ControlStats rating={c} scale={scale} />
+                  <p className="text-xs text-muted-foreground">{t("linkedRisks")}: {Math.max(c.usage, 1)}</p>
                 </div>
-              );
-            })}
-            <Button type="button" variant="outline" onClick={() => setControls([...controls, { description: "", design: 2, effectiveness: 2, annual_cost: "" }])}><Plus />{t("addControl")}</Button>
+                <span className="flex shrink-0">
+                  <Button type="button" variant="ghost" size="icon" aria-label={`${t("editControl")} ${c.name}`} title={t("editControl")} onClick={() => setEditing({ saved: c })}><Pencil /></Button>
+                  <Button type="button" variant="ghost" size="icon" aria-label={`${t("unlink")} ${c.name}`} title={t("unlink")} onClick={() => setLinkIds(linkIds.filter((id) => id !== c.id))}><Unlink /></Button>
+                </span>
+              </div>
+            ))}
+            {newControls.map((c, k) => (
+              <div key={k} data-testid="control-row" className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2 rounded border border-dashed p-3 text-sm">
+                <div className="min-w-0 space-y-1">
+                  <p className="break-words font-medium">{c.code && <span className="mr-2 rounded bg-muted px-1.5 py-0.5 font-mono text-xs">{c.code}</span>}{c.name}</p>
+                  <ControlStats rating={c} scale={scale} />
+                  <p className="text-xs text-muted-foreground">{t("notSavedYet")}</p>
+                </div>
+                <span className="flex shrink-0">
+                  <Button type="button" variant="ghost" size="icon" aria-label={`${t("editControl")} ${c.name}`} title={t("editControl")} onClick={() => setEditing({ draft: k })}><Pencil /></Button>
+                  <Button type="button" variant="ghost" size="icon" aria-label={`${t("unlink")} ${c.name}`} title={t("unlink")} onClick={() => setNewControls(newControls.filter((_, j) => j !== k))}><Unlink /></Button>
+                </span>
+              </div>
+            ))}
+            <div className="flex flex-wrap gap-2">
+              <Button type="button" variant="outline" onClick={() => setEditing({ draft: null })}><Plus />{t("addControl")}</Button>
+              <Button type="button" variant="outline" onClick={() => setLinking(!linking)}><Link2 />{t("linkControl")}</Button>
+            </div>
+            {linking && (
+              <div className="space-y-2 rounded border p-3" data-testid="link-control">
+                <Input type="search" aria-label={t("searchControl")} placeholder={t("searchControl")} value={linkQ} onChange={(e) => setLinkQ(e.target.value)} />
+                {linkOptions.length === 0 && <p className="text-sm text-muted-foreground">{t("none")}</p>}
+                {linkOptions.map((c) => (
+                  <button key={c.id} type="button" data-testid="link-option" className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-2 rounded border px-3 py-2 text-left text-sm hover:bg-muted"
+                    onClick={() => { setLinkIds([...linkIds, c.id]); setLinkQ(""); setLinking(false); }}>
+                    <span className="min-w-0 break-words">{c.code && <span className="mr-2 font-mono text-xs text-muted-foreground">{c.code}</span>}{c.name}</span>
+                    <span className="text-xs text-muted-foreground">{t("linkedRisks")}: {c.usage}</span>
+                  </button>
+                ))}
+              </div>
+            )}
           </CardContent>
         </Card>
 
-        {needsReason && (
+        {needsReason && !locked && (
           <div className="space-y-1.5">
             <Label htmlFor="reason">{t("changeReason")}</Label>
             <Textarea id="reason" rows={2} value={reason} onChange={(e) => setReason(e.target.value)} />
           </div>
         )}
-        <div className="flex flex-wrap gap-2">
-          {!me.isAdmin && <><Button variant="outline" onClick={() => save("draft")}>{t("saveDraft")}</Button><Button onClick={() => save("submit")}>{t("submit")}</Button></>}
-          {me.isAdmin && <><Button variant="outline" onClick={() => save("save")}>{risk ? t("saveChanges") : t("saveDraft")}</Button>{risk && <Button onClick={() => save("validate")}>{t("validate")}</Button>}{risk && <Button variant="ghost" onClick={toggleArchive}>{risk.archived_at ? <ArchiveRestore /> : <Archive />}{risk.archived_at ? t("restore") : t("archive")}</Button>}</>}
-        </div>
+        {!locked && <div className="flex flex-wrap gap-2">
+          {!me.isStaff && <><Button variant="outline" onClick={() => save("draft")}>{t("saveDraft")}</Button><Button onClick={() => save("submit")}>{t("submit")}</Button></>}
+          {me.isStaff && <><Button variant="outline" onClick={() => save("save")}>{risk ? t("saveChanges") : t("saveDraft")}</Button>{risk && <Button disabled={planMissing} title={planMissing ? t("planRequired") : undefined} onClick={() => save("validate")}>{t("validate")}</Button>}{canSendBack && <Button variant="outline" onClick={sendBack}><Undo2 />{t("sendBack")}</Button>}{risk && <Button variant="ghost" onClick={toggleArchive}>{risk.archived_at ? <ArchiveRestore /> : <Archive />}{risk.archived_at ? t("restore") : t("archive")}</Button>}</>}
+        </div>}
+        {archiving && risk && risk.archived_at && (
+          <div className="grid gap-3 rounded border p-3 md:grid-cols-[minmax(0,1fr)_auto_auto] md:items-end" data-testid="archive-panel">
+            <div className="space-y-1.5">
+              <Label htmlFor="archive-change-reason">{t("restoreReason")}</Label>
+              <Textarea id="archive-change-reason" rows={2} value={reason} onChange={(e) => setReason(e.target.value)} />
+            </div>
+            <Button onClick={toggleArchive}><ArchiveRestore />{t("restore")}</Button>
+            <Button variant="ghost" onClick={() => setArchiving(false)}>{t("cancel")}</Button>
+          </div>
+        )}
+        {archiving && risk && !risk.archived_at && (
+          <div className="grid gap-3 rounded border p-3 md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_auto_auto] md:items-end" data-testid="archive-panel">
+            <div className="space-y-1.5">
+              <Label htmlFor="archive-reason">{t("archiveReason")}</Label>
+              <select id="archive-reason" className={sel} value={archiveReason} onChange={(e) => setArchiveReason(e.target.value)}>
+                <option value="">{t("choose")}</option>
+                <option value="eliminado">{t("reason_eliminado")}</option>
+                <option value="unificado">{t("reason_unificado")}</option>
+              </select>
+            </div>
+            <div className="space-y-1.5">
+              {archiveReason === "unificado" && (
+                <>
+                  <Label htmlFor="merge-target">{t("mergeTarget")}</Label>
+                  <select id="merge-target" className={sel} value={mergeId} onChange={(e) => setMergeId(e.target.value)}>
+                    <option value="">{t("choose")}</option>
+                    {(allRisks ?? []).filter((r) => r.id !== risk.id).map((r) => <option key={r.id} value={r.id}>R{r.code} · {r.risk}</option>)}
+                  </select>
+                </>
+              )}
+            </div>
+            {needsReason && (
+              <div className="space-y-1.5 md:order-last md:col-span-4">
+                <Label htmlFor="archive-change-reason">{t("changeReason")}</Label>
+                <Textarea id="archive-change-reason" rows={2} value={reason} onChange={(e) => setReason(e.target.value)} />
+              </div>
+            )}
+            <Button onClick={toggleArchive}><Archive />{t("archive")}</Button>
+            <Button variant="ghost" onClick={() => setArchiving(false)}>{t("cancel")}</Button>
+          </div>
+        )}
+        {me.isStaff && planMissing && <p data-testid="plan-required" className="rounded border border-warning bg-warning/15 p-3 text-sm">{t("planRequired")}</p>}
       </fieldset>
+      {editing && "saved" in editing && !locked && (
+        <ControlDialog control={editing.saved} initial={toDraft(editing.saved)} onClose={() => setEditing(null)} scale={scale} units={ref.units} me={me} />
+      )}
+      {editing && "draft" in editing && (() => {
+        const k = editing.draft;
+        return (
+          <ControlDialog control={null} initial={k === null ? emptyDraft(unitId) : (newControls[k] ?? emptyDraft(unitId))} onClose={() => setEditing(null)} scale={scale} units={ref.units} me={me}
+            onLocalSave={(d) => setNewControls(k === null ? [...newControls, d] : newControls.map((x, j) => (j === k ? d : x)))} />
+        );
+      })()}
     </div>
   );
 }

@@ -27,11 +27,14 @@ function Alerts() {
         {data.map((n) => (
           <li key={n.id} className={`grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 p-4 ${n.read ? "opacity-60" : ""}`}>
             <div className="min-w-0">
-              <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{n.kind === "event" ? t("alertEvent") : t("alertChange")} · {new Date(n.created_at).toLocaleString()}</p>
+              <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{n.kind === "event" ? t("alertEvent") : n.kind === "action_plan" ? t("alertPlan") : n.kind === "submitted" ? t("alertSubmitted") : n.kind === "assigned" ? t("alertAssigned") : t("alertChange")} · {new Date(n.created_at).toLocaleString()}{n.taken_by_name ? ` · ${t("takenBy")} ${n.taken_by_name}` : ""}</p>
               <p className="truncate">{n.message}</p>
             </div>
             <div className="flex shrink-0 gap-2">
-              {n.risk_id && <Button asChild size="sm" variant="outline"><Link to="/riesgos/$riskId" params={{ riskId: n.risk_id }}>{t("open")}</Link></Button>}
+              {/* A plan's responsible person may not see the risk, so plan alerts open the plans list. */}
+              {n.risk_id && n.kind === "action_plan" && <Button asChild size="sm" variant="outline"><Link to="/planes" search={{ risk: n.risk_id }}>{t("open")}</Link></Button>}
+              {n.risk_id && n.kind !== "action_plan" && <Button asChild size="sm" variant="outline"><Link to="/riesgos/$riskId" params={{ riskId: n.risk_id }}>{t("open")}</Link></Button>}
+              {!n.risk_id && n.event_id && <Button asChild size="sm" variant="outline"><Link to="/eventos" search={{ focus: n.event_id }}>{t("open")}</Link></Button>}
               {!n.read && <Button size="sm" variant="ghost" onClick={() => markRead(n.id)}>{t("markRead")}</Button>}
             </div>
           </li>

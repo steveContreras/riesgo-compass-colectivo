@@ -71,6 +71,69 @@
       "when": 1797271420301,
       "tag": "0009_tamper_proof_risk_history",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797424803500,
+      "tag": "0010_events_register",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797429271360,
+      "tag": "0011_risk_history_details_and_save_risk",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1797431118188,
+      "tag": "0012_action_plans",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1797436150867,
+      "tag": "0013_bank_catalogs_and_risk_fields",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1797453701495,
+      "tag": "0014_analyst_role",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1797453807356,
+      "tag": "0015_home_org_analyst_assignment",
+      "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1797455485024,
+      "tag": "0016_app_settings_members_only",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1797456988018,
+      "tag": "0017_controls_without_single_risk",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1797457428725,
+      "tag": "0018_bank_scoring_method",
+      "breakpoints": true
     }
   ]
 }

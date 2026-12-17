@@ -14,8 +14,11 @@ import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/
 import { Route as AuthRouteImport } from './routes/auth'
 import { Route as AuthenticatedAdminRouteImport } from './routes/_authenticated/admin'
 import { Route as AuthenticatedAlertasRouteImport } from './routes/_authenticated/alertas'
+import { Route as AuthenticatedControlesRouteImport } from './routes/_authenticated/controles'
+import { Route as AuthenticatedEventosRouteImport } from './routes/_authenticated/eventos'
 import { Route as AuthenticatedOrganizacionesRouteImport } from './routes/_authenticated/organizaciones'
 import { Route as AuthenticatedPanelRouteImport } from './routes/_authenticated/panel'
+import { Route as AuthenticatedPlanesRouteImport } from './routes/_authenticated/planes'
 import { Route as AuthenticatedRiesgosIndexRouteImport } from './routes/_authenticated/riesgos.index'
 import { Route as AuthenticatedRiesgosRiskIdRouteImport } from './routes/_authenticated/riesgos.$riskId'
 import { Route as AuthenticatedRiesgosNuevoRouteImport } from './routes/_authenticated/riesgos.nuevo'
@@ -44,6 +47,16 @@ const AuthenticatedAlertasRoute = AuthenticatedAlertasRouteImport.update({
   path: '/alertas',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedControlesRoute = AuthenticatedControlesRouteImport.update({
+  id: '/controles',
+  path: '/controles',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedEventosRoute = AuthenticatedEventosRouteImport.update({
+  id: '/eventos',
+  path: '/eventos',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
 const AuthenticatedOrganizacionesRoute =
   AuthenticatedOrganizacionesRouteImport.update({
     id: '/organizaciones',
@@ -53,6 +66,11 @@ const AuthenticatedOrganizacionesRoute =
 const AuthenticatedPanelRoute = AuthenticatedPanelRouteImport.update({
   id: '/panel',
   path: '/panel',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedPlanesRoute = AuthenticatedPlanesRouteImport.update({
+  id: '/planes',
+  path: '/planes',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
 const AuthenticatedRiesgosIndexRoute =
@@ -79,8 +97,11 @@ export interface FileRoutesByFullPath {
   '/auth': typeof AuthRoute
   '/admin': typeof AuthenticatedAdminRoute
   '/alertas': typeof AuthenticatedAlertasRoute
+  '/controles': typeof AuthenticatedControlesRoute
+  '/eventos': typeof AuthenticatedEventosRoute
   '/organizaciones': typeof AuthenticatedOrganizacionesRoute
   '/panel': typeof AuthenticatedPanelRoute
+  '/planes': typeof AuthenticatedPlanesRoute
   '/riesgos/$riskId': typeof AuthenticatedRiesgosRiskIdRoute
   '/riesgos/nuevo': typeof AuthenticatedRiesgosNuevoRoute
   '/riesgos/': typeof AuthenticatedRiesgosIndexRoute
@@ -90,8 +111,11 @@ export interface FileRoutesByTo {
   '/auth': typeof AuthRoute
   '/admin': typeof AuthenticatedAdminRoute
   '/alertas': typeof AuthenticatedAlertasRoute
+  '/controles': typeof AuthenticatedControlesRoute
+  '/eventos': typeof AuthenticatedEventosRoute
   '/organizaciones': typeof AuthenticatedOrganizacionesRoute
   '/panel': typeof AuthenticatedPanelRoute
+  '/planes': typeof AuthenticatedPlanesRoute
   '/riesgos/$riskId': typeof AuthenticatedRiesgosRiskIdRoute
   '/riesgos/nuevo': typeof AuthenticatedRiesgosNuevoRoute
   '/riesgos': typeof AuthenticatedRiesgosIndexRoute
@@ -103,8 +127,11 @@ export interface FileRoutesById {
   '/auth': typeof AuthRoute
   '/_authenticated/admin': typeof AuthenticatedAdminRoute
   '/_authenticated/alertas': typeof AuthenticatedAlertasRoute
+  '/_authenticated/controles': typeof AuthenticatedControlesRoute
+  '/_authenticated/eventos': typeof AuthenticatedEventosRoute
   '/_authenticated/organizaciones': typeof AuthenticatedOrganizacionesRoute
   '/_authenticated/panel': typeof AuthenticatedPanelRoute
+  '/_authenticated/planes': typeof AuthenticatedPlanesRoute
   '/_authenticated/riesgos/$riskId': typeof AuthenticatedRiesgosRiskIdRoute
   '/_authenticated/riesgos/nuevo': typeof AuthenticatedRiesgosNuevoRoute
   '/_authenticated/riesgos/': typeof AuthenticatedRiesgosIndexRoute
@@ -116,8 +143,11 @@ export interface FileRouteTypes {
     | '/auth'
     | '/admin'
     | '/alertas'
+    | '/controles'
+    | '/eventos'
     | '/organizaciones'
     | '/panel'
+    | '/planes'
     | '/riesgos/$riskId'
     | '/riesgos/nuevo'
     | '/riesgos/'
@@ -127,8 +157,11 @@ export interface FileRouteTypes {
     | '/auth'
     | '/admin'
     | '/alertas'
+    | '/controles'
+    | '/eventos'
     | '/organizaciones'
     | '/panel'
+    | '/planes'
     | '/riesgos/$riskId'
     | '/riesgos/nuevo'
     | '/riesgos'
@@ -139,8 +172,11 @@ export interface FileRouteTypes {
     | '/auth'
     | '/_authenticated/admin'
     | '/_authenticated/alertas'
+    | '/_authenticated/controles'
+    | '/_authenticated/eventos'
     | '/_authenticated/organizaciones'
     | '/_authenticated/panel'
+    | '/_authenticated/planes'
     | '/_authenticated/riesgos/$riskId'
     | '/_authenticated/riesgos/nuevo'
     | '/_authenticated/riesgos/'
@@ -189,6 +225,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAlertasRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/controles': {
+      id: '/_authenticated/controles'
+      path: '/controles'
+      fullPath: '/controles'
+      preLoaderRoute: typeof AuthenticatedControlesRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/eventos': {
+      id: '/_authenticated/eventos'
+      path: '/eventos'
+      fullPath: '/eventos'
+      preLoaderRoute: typeof AuthenticatedEventosRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/organizaciones': {
       id: '/_authenticated/organizaciones'
       path: '/organizaciones'
@@ -201,6 +251,13 @@ declare module '@tanstack/react-router' {
       path: '/panel'
       fullPath: '/panel'
       preLoaderRoute: typeof AuthenticatedPanelRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/planes': {
+      id: '/_authenticated/planes'
+      path: '/planes'
+      fullPath: '/planes'
+      preLoaderRoute: typeof AuthenticatedPlanesRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/riesgos/': {
@@ -230,8 +287,11 @@ declare module '@tanstack/react-router' {
 interface AuthenticatedRouteRouteChildren {
   AuthenticatedAdminRoute: typeof AuthenticatedAdminRoute
   AuthenticatedAlertasRoute: typeof AuthenticatedAlertasRoute
+  AuthenticatedControlesRoute: typeof AuthenticatedControlesRoute
+  AuthenticatedEventosRoute: typeof AuthenticatedEventosRoute
   AuthenticatedOrganizacionesRoute: typeof AuthenticatedOrganizacionesRoute
   AuthenticatedPanelRoute: typeof AuthenticatedPanelRoute
+  AuthenticatedPlanesRoute: typeof AuthenticatedPlanesRoute
   AuthenticatedRiesgosRiskIdRoute: typeof AuthenticatedRiesgosRiskIdRoute
   AuthenticatedRiesgosNuevoRoute: typeof AuthenticatedRiesgosNuevoRoute
   AuthenticatedRiesgosIndexRoute: typeof AuthenticatedRiesgosIndexRoute
@@ -240,8 +300,11 @@ interface AuthenticatedRouteRouteChildren {
 const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedAdminRoute: AuthenticatedAdminRoute,
   AuthenticatedAlertasRoute: AuthenticatedAlertasRoute,
+  AuthenticatedControlesRoute: AuthenticatedControlesRoute,
+  AuthenticatedEventosRoute: AuthenticatedEventosRoute,
   AuthenticatedOrganizacionesRoute: AuthenticatedOrganizacionesRoute,
   AuthenticatedPanelRoute: AuthenticatedPanelRoute,
+  AuthenticatedPlanesRoute: AuthenticatedPlanesRoute,
   AuthenticatedRiesgosRiskIdRoute: AuthenticatedRiesgosRiskIdRoute,
   AuthenticatedRiesgosNuevoRoute: AuthenticatedRiesgosNuevoRoute,
   AuthenticatedRiesgosIndexRoute: AuthenticatedRiesgosIndexRoute,

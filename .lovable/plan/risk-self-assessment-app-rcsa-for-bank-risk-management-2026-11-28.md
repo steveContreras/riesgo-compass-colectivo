@@ -129,3 +129,47 @@ Eso es básicamente lo que queremos.
 &nbsp;
 
 #   
+
+&nbsp;
+
+# Roadmap after the design session (updated 2026-12-16: method and catalogs received; follow-up meeting the same day)
+
+Source: design session with the bank's Risk team on 2026-12-14. Approach: the smallest changes that meet their current needs now; a fuller architecture (possibly Laravel) comes later. Schema changes go through Lovable.
+
+## Now (in priority order)
+
+1. **Send back to owner** — done. Risk returns a submitted or validated risk with a comment; the owner sees it as a draft with a banner, fixes it and submits again. No schema change.
+2. **Event triage** — done. A flagged risk shows a panel to Risk: keep as reported event, reassess, or create a new risk prefilled from the event. Each needs a note, clears the alert and is kept in the history. No schema change.
+3. **Events without a risk + events register** — done. Anyone reports what happened, how much and when; Risk records it, links it to a risk or creates a new risk from it, always with a note. "Eventos" menu lists all events with filters and CSV. Schema: migration `0010_events_register`.
+4. **Bank catalogs and risk fields** — done (Lovable d813b94, checked locally). Admin → Catálogos with CSV import, preview and skipped rows with reasons; new risk fields (bank code, risk type, management unit, level-3 event type, factor, business line, treatment); archive as eliminado or unificado; matrix, events and dashboard filters. The CSVs from their files are kept outside the repo; 104 procedures wait for the bank to confirm their management unit, and event type 720 has no level 2 in their list.
+5. **Bank methodology + shared controls** — done (Lovable 550a572, checked locally 16 Dec). Verified against their October 2026 matrix: residual level matches on all 466 active risks, inherent level on all 466 (4 with a slightly different %). Probability: 5 frequency levels. Severity: economic 30, legal 30, reputational 25, technology 15, each 0–5 (0 is skipped and the weights rescaled), points 20/45/65/85/100. Levels from a 5×5 grid: inferior, bajo, alto (or moderado, to confirm), crítico. Control strength = 50% design (6 weighted criteria) + 50% execution (3 criteria); mitigation = strength × probability factor and × impact factor (0, 0.3, 0.6, 0.95); residual = inherent × (1 − average mitigation), per dimension. Controls become shared: one control covers many risks (about 550 controls today). Plans required for residual alto and crítico, as in their data. Answers of 16 Dec: the third level is "alto"; the Excel criteria are right and the document is wrong; averaging the controls is intended (it discourages many weak controls). Scales must be editable per business unit (Monte de Piedad, Almacenes, the bank, the insurer), with 4 or 5 levels and their own amounts; probability descriptions must be editable too. Meeting comment of 16 Dec: one matrix for the group with different impact and frequency scales per company (bank, Monte de Piedad, Almacenes, Seguros y Fianzas), or separate matrices; the heat-map colours must match theirs (inferior blue #00B0F0, bajo green #00B050, alto yellow #FFFF00, crítico red #FF0000); controls must be rated on their criteria. Chosen design: one organization with a company level above the management unit; each company has its own scale set (probability levels and descriptions, impact dimensions with weights and level descriptions, points, bands, grid, level names and colours), so the group view still adds up by level. Check against their October 2026 matrix with the app's own scoring code: inherent level 466/466; residual level 466/466 using the control coverage saved in their file. Recomputing each control's coverage from its criteria gives 453/466: 48 of 546 controls hold a saved coverage that doesn't follow strength × factor, and 170 links in 'Riesgos Por Controles' hold values that differ from the 'Controles' sheet. The bank must say whether those are manual adjustments or errors (lists sent: controles_cobertura_distinta.csv, riesgos_residual_distinto.csv). Still to fix: the legal, reputational and technology level descriptions are Lovable's, not the bank's; the dashboard's department table lists every department.
+6. **Action plans** — done. Required when residual is high or critical (`ACTION_PLAN_LEVELS` in `scoring.ts`; the bank may add medium): what, which control, responsible, due date, status, with a log where every change has a note. Validation is blocked until the risk has a plan. "Planes de acción" page with overdue first, filters and CSV; overdue count on the dashboard. Alerts are in-app; email comes with the other email alerts. Schema: migration `0012_action_plans`.
+7. **History with old and new values + score snapshot** — done. Each change shows its fields as old → new, controls included; last 5 on the risk, "Ver todo" for the rest. The form saves risk and controls in one step (`save_risk`), so a refused save changes nothing. Validating keeps a snapshot, and the history shows the score the risk was validated with. Schema: migration `0011_risk_history_details_and_save_risk`.
+8. **Import their matrix** — after 4 and 5. From "MATRIZ DE RIESGOS AL OCTUBRE2026": about 470 operational and 176 bribery risks, about 550 controls, the risk × control links and plan references, keeping their codes and statuses. No separate template needed.
+9. **Mitigation plans by stages** — a plan has stages with responsible, % progress and start and end dates, and can cover several risks. Extends item 6.
+10. **Signed meeting records and matrix report** — per management unit: participants, risks with inherent, controls and residual, plans ("acta de riesgos", "acta de controles"); per-area matrix export in their layout.
+
+11. **One organization, analyst role, taking items** — done (Lovable 3c01106..145407c, checked locally). One home organization per installation (CHN), with no sample banks for new users; roles admin, risk analyst (Risk work without user administration) and owner; an analyst takes a submitted risk or reported event, others can't act on it, and only an admin reassigns.
+
+Open questions for the bank: impact dimensions by risk type (for example 4 technology criteria) and a possible climate-change criterion (details to come in an audio); the official management unit of the 104 procedures not in the structure list; may their team use Lovable from the bank network, or a local install with Copilot (they are asking IT). Which management units belong to which company; when a company uses only 4 levels, which level is dropped and how the points change. Whether the 48 controls' saved coverage values are deliberate adjustments to keep.
+
+Privacy: their files hold real staff names; keep them and any credentials out of the repo, demo data and docs.
+## Next
+
+- Cause and consequence taxonomies.
+- PDF report with heat maps.
+- Impact dimensions by risk type; a starter guide for the bank's team on extending the app.
+- Microsoft Entra ID sign-in; Red Hat packaging for self-hosting.
+- Email for key alerts (returned risks, events, overdue action plans).
+
+## Backlog (suggestions, not committed)
+
+- Assessment campaigns with due dates and completion tracking.
+- Area-head sign-off before Risk reviews.
+- Key risk indicators (KRIs) with thresholds.
+- Loss-event dashboard: losses by type, area and month; gross, recovery, net.
+- Event fields used in loss databases: discovery date, recovery amount, currency.
+- A person owning several areas.
+- Comments thread on a risk between owner and Risk.
+- AI summaries of an area's matrix and of reported events.
+- Configurable scales and cut-offs from the admin screen, versioned.
