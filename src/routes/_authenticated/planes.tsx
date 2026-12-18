@@ -33,7 +33,7 @@ function Plans() {
   const { data: plans } = useSuspenseQuery(plansQuery);
   const [open, setOpen] = useState<string | null>(null);
 
-  const areaName = (id: string | undefined) => ref.areas.find((a) => a.id === id)?.name ?? "—";
+  const areaName = (id: string | null | undefined) => ref.areas.find((a) => a.id === id)?.name ?? "—";
   const people = [...new Map(plans.map((p) => [p.responsible_id, p.responsible_name ?? "—"])).entries()];
   const rows = sortPlans(plans.filter((p) =>
     (!search.status || p.status === search.status) && (!search.overdue || isOverdue(p)) && (!search.area || p.risks?.area_id === search.area)

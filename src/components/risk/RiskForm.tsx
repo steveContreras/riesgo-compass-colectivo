@@ -16,13 +16,13 @@ import { useI18n } from "@/lib/i18n";
 import { controlsQuery, risksQuery, type CatalogControl, type RefData } from "@/lib/queries";
 import { areaUnit, codeName, eventTypePath, normName, procUnit } from "@/lib/catalogs";
 import { asImpacts, unitCompany, unitScale } from "@/lib/method";
-import { needsActionPlan, pct, scoreRisk } from "@/lib/scoring";
+import { controlCoverage, hasSavedCoverage, needsActionPlan, pct, scoreRisk } from "@/lib/scoring";
 
 type Ref = RefData;
 type Me = { id: string; isStaff: boolean; profile: { area_id: string | null } | null };
-type Risk = Tables<"risks"> & { controls: Tables<"controls">[] };
+type Risk = Tables<"risks"> & { process_ids: string[]; controls: Array<Tables<"controls"> & { cdc_f_saved?: number | null; cdc_i_saved?: number | null }> };
 /** Starting values for a new risk, e.g. one created from a reported event. */
-export type RiskPrefill = Partial<Pick<Tables<"risks">, "area_id" | "process_id" | "category_id" | "event_type_id" | "activity" | "risk" | "cause" | "consequence">>;
+export type RiskPrefill = Partial<Pick<Tables<"risks">, "area_id" | "process_id" | "category_id" | "event_type_id" | "activity" | "risk" | "cause" | "consequence">> & { process_ids?: string[] };
 
 const FIELDS = ["activity", "risk", "cause", "consequence"] as const;
 const TREATMENTS = ["evitar", "mitigar", "compartir", "aceptar"] as const;
@@ -40,9 +40,12 @@ export function RiskForm({ risk, me, ref, prefill, onCreated, hasPlan = false, l
   const { t, loc } = useI18n();
   const navigate = useNavigate();
   const qc = useQueryClient();
-  const [areaId, setAreaId] = useState(risk?.area_id ?? prefill?.area_id ?? me.profile?.area_id ?? ref.areas.find((a) => a.active)?.id ?? "");
+  const [areaId, setAreaId] = // A risk imported without a department stays without one until someone picks it.
+    useState(risk ? (risk.area_id ?? "") : (prefill?.area_id ?? me.profile?.area_id ?? ref.areas.find((a) => a.active)?.id ?? ""));
   const [unitId, setUnitId] = useState(risk?.management_unit_id ?? areaUnit(ref, areaId) ?? "");
-  const [processId, setProcessId] = useState(risk?.process_id ?? prefill?.process_id ?? "");
+  const [processIds, setProcessIds] = useState<string[]>(risk?.process_ids ?? prefill?.process_ids ?? (prefill?.process_id ? [prefill.process_id] : []));
+  const [otherProcedures, setOtherProcedures] = useState(false);
+  const [procedureQ, setProcedureQ] = useState("");
   const [eventTypeId, setEventTypeId] = useState(risk?.event_type_id ?? prefill?.event_type_id ?? "");
   const [categoryId, setCategoryId] = useState(risk?.category_id ?? eventTypePath(ref, prefill?.event_type_id).categoryId ?? prefill?.category_id ?? "");
   // New risks start as Operacional (prefix RO) when the organization has that type.
@@ -79,10 +82,25 @@ export function RiskForm({ risk, me, ref, prefill, onCreated, hasPlan = false, l
   const scale = unitScale(ref, unitId);
   const company = unitCompany(ref, unitId);
   // Saved controls are read from the catalog so an edit shows at once; until it loads, from the risk itself.
-  const linked: CatalogControl[] = linkIds.flatMap((id) => {
-    const c = catalog?.find((x) => x.id === id) ?? risk?.controls.find((x) => x.id === id);
-    return c ? [{ usage: 1, ...c }] : [];
+  // The coverage saved on this risk's link (from the bank's matrix) stays with the link and replaces the calculated one.
+  const linked = linkIds.flatMap((id) => {
+    const own = risk?.controls.find((x) => x.id === id);
+    const c = catalog?.find((x) => x.id === id) ?? own;
+    return c ? [{ usage: 1, ...c, cdc_f_saved: own?.cdc_f_saved ?? null, cdc_i_saved: own?.cdc_i_saved ?? null }] : [];
   });
+
+  /** "Usar el cálculo": drops the saved coverage of one link, with a reason; the database writes the history row. */
+  async function switchToCalculation(controlId: string) {
+    if (!risk) return;
+    const why = window.prompt(t("useCalcReason"))?.trim();
+    if (!why) return;
+    setBusy(true);
+    const { error } = await supabase.rpc("use_calculated_coverage", { p_reason: why.slice(0, 1000), p_risk: risk.id, p_control: controlId });
+    setBusy(false);
+    if (error) { toast.error(controlError(error.message, t)); return; }
+    toast.success(t("saved"));
+    await qc.invalidateQueries();
+  }
   const score = scoreRisk({ probability, impacts, controls: [...linked, ...newControls] }, scale);
   // Checked here, not in the database, because scores are computed in scoring.ts. Uses the values in the form.
   const planMissing = !!risk && needsActionPlan(scale, score.residualLevel) && !hasPlan;
@@ -92,8 +110,11 @@ export function RiskForm({ risk, me, ref, prefill, onCreated, hasPlan = false, l
   // Inactive catalog entries are offered only when this risk already uses them.
   const live = <T extends { id: string; active: boolean }>(list: T[], current: string) => list.filter((x) => x.active || x.id === current);
   const deptOptions = live(ref.areas, areaId).filter((a) => !unitId || a.management_unit_id === unitId);
-  const procOptions = live(ref.processes, processId).filter((p) =>
-    (unitId ? procUnit(ref, p) === unitId : !p.area_id || p.area_id === areaId) && (me.isStaff || !p.area_id || p.area_id === areaId));
+  const procOptions = ref.processes.filter((p) => (p.active || processIds.includes(p.id))
+    && (otherProcedures || (p.area_id ? p.area_id === areaId : procUnit(ref, p) === unitId))
+    && (!procedureQ.trim() || normName(codeName(p)).includes(normName(procedureQ))));
+  const procedureLabel = (p: Ref["processes"][number]) => [codeName(p), ref.areas.find((a) => a.id === p.area_id)?.name,
+    ref.units.find((u) => u.id === procUnit(ref, p))?.name].filter(Boolean).join(" · ");
   const picked = eventTypePath(ref, eventTypeId);
   const l3Options = live(ref.eventTypes, eventTypeId).filter((e) => e.level === 3 && (!categoryId || eventTypePath(ref, e.id).categoryId === categoryId));
 
@@ -105,24 +126,11 @@ export function RiskForm({ risk, me, ref, prefill, onCreated, hasPlan = false, l
   function pickUnit(v: string) {
     setUnitId(v);
     setAreaId(alignArea(v, areaId));
-    const p = ref.processes.find((x) => x.id === processId);
-    if (p && v && procUnit(ref, p) !== v) setProcessId("");
   }
   function pickArea(v: string) {
     setAreaId(v);
     const u = areaUnit(ref, v);
     if (u) setUnitId(u);
-    const p = ref.processes.find((x) => x.id === processId);
-    if (p && ((p.area_id && p.area_id !== v) || (u && procUnit(ref, p) !== u))) setProcessId("");
-  }
-  /** A procedure brings its management unit, and its department when it has one. */
-  function pickProcess(v: string) {
-    setProcessId(v);
-    const p = ref.processes.find((x) => x.id === v);
-    if (!p) return;
-    const u = procUnit(ref, p) ?? "";
-    if (u) setUnitId(u);
-    if (me.isStaff) setAreaId(p.area_id ?? alignArea(u, areaId));
   }
   function pickLevel1(v: string) {
     setCategoryId(v);
@@ -143,7 +151,7 @@ export function RiskForm({ risk, me, ref, prefill, onCreated, hasPlan = false, l
     setBusy(true);
     try {
       const fields = {
-        area_id: areaId, process_id: processId || null, category_id: categoryId || null,
+        area_id: areaId, process_ids: processIds, category_id: categoryId || null,
         activity: text.activity.trim().slice(0, 2000), risk: text.risk.trim().slice(0, 2000),
         cause: text.cause.trim().slice(0, 2000), consequence: text.consequence.trim().slice(0, 2000),
         probability, impacts,
@@ -239,12 +247,28 @@ export function RiskForm({ risk, me, ref, prefill, onCreated, hasPlan = false, l
                 {deptOptions.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
               </select>
             </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="process">{t("process")}</Label>
-              <select id="process" className={sel} value={processId} onChange={(e) => pickProcess(e.target.value)}>
-                <option value="">{t("choose")}</option>
-                {procOptions.map((p) => <option key={p.id} value={p.id}>{codeName(p)}</option>)}
-              </select>
+            <div className="space-y-2 md:col-span-3" data-testid="risk-procedures">
+              <Label>{t("procedures")}</Label>
+              <p className="text-xs text-muted-foreground">{t("proceduresEqual")}</p>
+              <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" checked={otherProcedures} onChange={(e) => setOtherProcedures(e.target.checked)} />
+                {t("otherDepartmentProcedures")}
+              </label>
+              <Input type="search" aria-label={t("searchProcedure")} placeholder={t("searchProcedure")} value={procedureQ} onChange={(e) => setProcedureQ(e.target.value)} />
+              <div className="max-h-60 overflow-y-auto rounded border p-2">
+                {procOptions.map((p) => <label key={p.id} className="flex items-start gap-2 p-1 text-sm">
+                  <input type="checkbox" className="mt-1" checked={processIds.includes(p.id)} onChange={(e) => setProcessIds(e.target.checked ? [...processIds, p.id] : processIds.filter((id) => id !== p.id))} />
+                  <span>{procedureLabel(p)}</span>
+                </label>)}
+                {procOptions.length === 0 && <p className="text-sm text-muted-foreground">{t("none")}</p>}
+              </div>
+              {processIds.map((id) => {
+                const p = ref.processes.find((x) => x.id === id);
+                return p ? <div key={id} className="flex items-center justify-between gap-2 rounded bg-muted p-2 text-sm" data-testid="selected-procedure">
+                  <span>{procedureLabel(p)}</span>
+                  <Button type="button" variant="ghost" size="sm" aria-label={`${t("unlink")} ${codeName(p)}`} onClick={() => setProcessIds(processIds.filter((x) => x !== id))}><Unlink /></Button>
+                </div> : null;
+              })}
             </div>
             {FIELDS.map((f) => (
               <div key={f} className="space-y-1.5 md:col-span-3">
@@ -355,6 +379,16 @@ export function RiskForm({ risk, me, ref, prefill, onCreated, hasPlan = false, l
                   <p className="break-words font-medium">{c.code && <span className="mr-2 rounded bg-muted px-1.5 py-0.5 font-mono text-xs">{c.code}</span>}{c.name}
                     {!c.active && <span className="ml-2 rounded border border-dashed px-1.5 text-xs font-normal text-muted-foreground">{t("inactive")}</span>}</p>
                   <ControlStats rating={c} scale={scale} />
+                  {hasSavedCoverage(c) && (() => {
+                    const cov = controlCoverage(c, scale);
+                    const part = (label: string, saved: number | null, calc: number) => (saved == null ? null : `${label} ${pct(saved * 100)} (${t("calculatedWord")}: ${pct(calc * 100)})`);
+                    return (
+                      <p className="flex flex-wrap items-center gap-2 rounded border border-warning bg-warning/15 px-2 py-1 text-xs" data-testid="saved-coverage">
+                        <span>{t("savedCoverage")}: {[part(t("cdcF"), c.cdc_f_saved, cov.calcF), part(t("cdcI"), c.cdc_i_saved, cov.calcI)].filter(Boolean).join(" · ")}</span>
+                        {me.isStaff && !locked && <Button type="button" size="sm" variant="outline" className="h-7" disabled={busy} onClick={() => switchToCalculation(c.id)}>{t("useCalc")}</Button>}
+                      </p>
+                    );
+                  })()}
                   <p className="text-xs text-muted-foreground">{t("linkedRisks")}: {Math.max(c.usage, 1)}</p>
                 </div>
                 <span className="flex shrink-0">

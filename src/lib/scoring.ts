@@ -45,7 +45,11 @@ export function parseScale(v: unknown): ScaleSet | null {
 }
 
 /** A control's rating on the bank's criteria. */
-export type ControlRating = Record<DesignKey, number> & Record<ExecutionKey, boolean> & { mit_probability: number; mit_impact: number; active: boolean };
+export type ControlRating = Record<DesignKey, number> & Record<ExecutionKey, boolean> & {
+  mit_probability: number; mit_impact: number; active: boolean;
+  /** Coverage saved on a risk's link to the control (from the bank's matrix); when set it replaces the calculated one. */
+  cdc_f_saved?: number | null; cdc_i_saved?: number | null;
+};
 export const EMPTY_RATING: ControlRating = {
   d_responsable: 0, d_mejora: 0, d_finalidad: 0, d_ejecucion: 0, d_frecuencia: 0, d_evidencia: 0,
   e_eventos: false, e_diseno: false, e_evidencia: false, mit_probability: 0, mit_impact: 0, active: true,
@@ -81,12 +85,18 @@ export function controlStrength(c: ControlRating, scale: ScaleSet) {
   return { design, execution, strength: 0.5 * design + 0.5 * execution };
 }
 
-/** Coverage of a control: CDC(f) on probability and CDC(i) on impact. */
+/**
+ * Coverage of a control: CDC(f) on probability and CDC(i) on impact. calcF and calcI are strength × mitigation factor;
+ * cdcF and cdcI are the ones scoring uses: the value saved on the risk's link when there is one, otherwise the calculated one.
+ */
 export function controlCoverage(c: ControlRating, scale: ScaleSet) {
   const { strength } = controlStrength(c, scale);
   const factor = (level: number) => scale.control.factors[Math.min(3, Math.max(0, Math.round(level)))] ?? 0;
-  return { strength, cdcF: strength * factor(c.mit_probability), cdcI: strength * factor(c.mit_impact) };
+  const calcF = strength * factor(c.mit_probability);
+  const calcI = strength * factor(c.mit_impact);
+  return { strength, calcF, calcI, cdcF: c.cdc_f_saved ?? calcF, cdcI: c.cdc_i_saved ?? calcI };
 }
+export const hasSavedCoverage = (c: { cdc_f_saved?: number | null; cdc_i_saved?: number | null }) => c.cdc_f_saved != null || c.cdc_i_saved != null;
 
 /** Average of the coverages that have an effect; controls without effect don't dilute it. */
 const avgEffect = (values: number[]) => {
@@ -162,7 +172,9 @@ export function parseSnapshot(v: unknown): AnySnapshot | null {
   for (const [k, n] of Object.entries(obj(o["impacts"]) ?? {})) if (typeof n === "number") impacts[k] = n;
   const controls = (Array.isArray(o["controls"]) ? o["controls"] : []).map((c) => {
     const row = obj(c) ?? {};
-    return { ...asRating(c), code: typeof row["code"] === "string" ? row["code"] : null, name: typeof row["name"] === "string" ? row["name"] : "" };
+    // The coverage actually used at validation: a saved value on the link is frozen with the snapshot.
+    const saved = { ...(typeof row["cdc_f_saved"] === "number" ? { cdc_f_saved: row["cdc_f_saved"] } : {}), ...(typeof row["cdc_i_saved"] === "number" ? { cdc_i_saved: row["cdc_i_saved"] } : {}) };
+    return { ...asRating(c), ...saved, code: typeof row["code"] === "string" ? row["code"] : null, name: typeof row["name"] === "string" ? row["name"] : "" };
   });
   return { kind: "bank", snap: { scale, probability: typeof o["probability"] === "number" ? o["probability"] : 1, impacts, controls } };
 }

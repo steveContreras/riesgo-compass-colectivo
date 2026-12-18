@@ -6,11 +6,15 @@ import type { TKey } from "./i18n";
 export const normName = (s: string) =>
   s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[_\s]+/g, " ").trim().toLowerCase();
 
-/** Parses UTF-8 CSV text separated by commas or semicolons (whichever the header row uses more), with quoted fields. Empty rows are dropped. */
-export function parseCsv(text: string): string[][] {
+/**
+ * Parses UTF-8 CSV text separated by commas or semicolons (whichever the first lines use more), with quoted fields.
+ * Empty rows are dropped unless keepEmpty is set, which keeps row k at index k - 1 as in the spreadsheet.
+ */
+export function parseCsv(text: string, opts: { keepEmpty?: boolean } = {}): string[][] {
   const src = text.replace(/^\ufeff/, "");
-  const firstLine = src.split(/\r?\n/, 1)[0] ?? "";
-  const count = (ch: string) => firstLine.replace(/"[^"]*"/g, "").split(ch).length - 1;
+  // A sheet can start with title rows, so the separator is counted over the first lines, not only the first.
+  const firstLines = src.split(/\r?\n/, 30).join("\n");
+  const count = (ch: string) => firstLines.replace(/"[^"]*"/g, "").split(ch).length - 1;
   const sep = count(";") > count(",") ? ";" : ",";
   const rows: string[][] = [];
   let row: string[] = [];
@@ -30,7 +34,7 @@ export function parseCsv(text: string): string[][] {
     } else cell += ch;
   }
   if (cell !== "" || row.length > 0) { row.push(cell.trim()); rows.push(row); }
-  return rows.filter((r) => r.some((c) => c !== ""));
+  return opts.keepEmpty ? rows : rows.filter((r) => r.some((c) => c !== ""));
 }
 
 export type ImportColumn = { field: string; header: string; aliases: string[]; required?: boolean };

@@ -90,6 +90,12 @@ export function RiskHistory({ changes }: { changes: Tables<"risk_changes">[] }) 
       if (field === "archived") return [d["new"] ? t("archived") : t("restored")];
       if (field === "control_edit") return [controlEdit(d)];
       if (field === "control_migrated") return [t("ctlMigrated")];
+      if (field === "import_source") return [t("origData")];
+      if (field === "coverage") {
+        // The coverage saved from the bank's matrix on one link: set or changed by an import, or replaced by the calculation.
+        const cov = (f: unknown, i: unknown) => [typeof f === "number" ? `${t("cdcF")} ${pct(f * 100)}` : "", typeof i === "number" ? `${t("cdcI")} ${pct(i * 100)}` : ""].filter(Boolean).join(" · ") || t("calculatedWord");
+        return [`${t("savedCoverage")} · ${val(d["code"] ?? d["name"])}: ${cov(d["old_f"], d["old_i"])} → ${cov(d["new_f"], d["new_i"])}`];
+      }
       if (field === "control") {
         const line = controlLine(rec(d["old"]), rec(d["new"]));
         return line ? [line] : [];

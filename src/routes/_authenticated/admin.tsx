@@ -11,6 +11,7 @@ import { useI18n } from "@/lib/i18n";
 import { meQuery, refQuery, usersQuery } from "@/lib/queries";
 import { Catalogs, CatalogsReadOnly, UnitsDepartments } from "@/components/admin/Catalogs";
 import { Methodology } from "@/components/admin/Methodology";
+import { MatrixImport } from "@/components/admin/MatrixImport";
 
 export const Route = createFileRoute("/_authenticated/admin")({
   head: () => ({ meta: [{ title: "Administración — Riesgo Operacional" }, { name: "description", content: "Gerencias, departamentos, catálogos, metodología y usuarios." }, { property: "og:title", content: "Administración" }, { property: "og:description", content: "Gerencias, departamentos, catálogos, metodología y usuarios." }, { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary_large_image" }] }),
@@ -50,11 +51,13 @@ function Admin() {
           <TabsTrigger value="areas">{t("areasProcesses")}</TabsTrigger>
           <TabsTrigger value="catalogs">{t("catalogs")}</TabsTrigger>
           <TabsTrigger value="method">{t("methodology")}</TabsTrigger>
+          {!ro && <TabsTrigger value="matrix">{t("matrixImport")}</TabsTrigger>}
           {!ro && <TabsTrigger value="users">{t("users")}</TabsTrigger>}
         </TabsList>
         <TabsContent value="areas"><UnitsDepartments /></TabsContent>
         <TabsContent value="catalogs"><Catalogs /></TabsContent>
         <TabsContent value="method"><Methodology readOnly={ro} /></TabsContent>
+        {!ro && <TabsContent value="matrix"><MatrixImport /></TabsContent>}
         {!ro && <TabsContent value="users"><Users /></TabsContent>}
       </Tabs>
     </div>

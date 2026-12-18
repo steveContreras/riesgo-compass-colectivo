@@ -31,6 +31,7 @@ function Panel() {
   const [areaId, setAreaId] = useState<string>("");
   const [unitId, setUnitId] = useState<string>("");
   const [companyId, setCompanyId] = useState<string>("");
+  const [allAreas, setAllAreas] = useState(false);
   // Work waiting for Risk: submitted risks, risks to reassess, and reported events with no risk yet.
   const { data: events } = useQuery({ ...eventsQuery, enabled: me.isStaff });
   const pendingRisks = risks.filter((r) => r.status === "enviado" || r.needs_review);
@@ -52,6 +53,15 @@ function Panel() {
     controls: r.controls.filter((c) => c.active).map((c) => ({ code: c.code, name: c.name, strength: controlStrength(c, scale).strength })),
     prob: mode === "inherent" ? s.probabilityLevel : s.residualProbabilityLevel, sev: mode === "inherent" ? s.severityLevel : s.residualSeverityLevel,
   }));
+
+  // "Avance por departamento": only departments with risks, most risks first, unless "Mostrar todos" is on. It follows the
+  // company and management unit filters; risks imported without a department are counted in a row of their own.
+  const noDept = scored.filter((x) => !x.r.area_id);
+  const byArea = [
+    ...ref.areas.filter((a) => (!unitId || a.management_unit_id === unitId) && inCompany(a.management_unit_id) && (!areaId || a.id === areaId))
+      .map((a) => ({ id: a.id, name: a.name, rs: scored.filter((x) => x.r.area_id === a.id) })),
+    ...(noDept.length > 0 ? [{ id: "none", name: t("noDepartment"), rs: noDept }] : []),
+  ].filter((x) => allAreas || x.rs.length > 0).sort((a, b) => b.rs.length - a.rs.length || a.name.localeCompare(b.name));
 
   if (!me.isStaff && !me.profile?.area_id) return <p className="rounded border bg-card p-6">{t("noArea")}</p>;
 
@@ -127,16 +137,19 @@ function Panel() {
       </div>
       {me.isStaff && (
         <Card>
-          <CardHeader><CardTitle className="text-lg">{t("byArea")}</CardTitle></CardHeader>
+          <CardHeader className="flex-row flex-wrap items-center justify-between gap-3 space-y-0">
+            <CardTitle className="text-lg">{t("byArea")}</CardTitle>
+            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={allAreas} onChange={(e) => setAllAreas(e.target.checked)} />{t("showAllDepts")}</label>
+          </CardHeader>
           <CardContent className="overflow-x-auto">
-            <table className="w-full text-sm">
+            <table className="w-full text-sm" data-testid="by-area">
               <thead><tr className="text-left text-muted-foreground"><th className="py-2 font-normal">{t("area")}</th><th className="font-normal">{t("totalRisks")}</th><th className="font-normal">{t("status_borrador")}</th><th className="font-normal">{t("submitted")}</th><th className="font-normal">{t("status_validado")}</th><th className="font-normal">{loc(levelDef(gridScale, "critico").name)} ({t("residual")})</th></tr></thead>
               <tbody>
-                {ref.areas.filter((a) => (!unitId || a.management_unit_id === unitId) && inCompany(a.management_unit_id)).map((a) => {
-                  const rs = scored.filter((x) => x.r.area_id === a.id);
+                {byArea.length === 0 && <tr><td colSpan={6} className="py-4 text-center text-muted-foreground">{t("none")}</td></tr>}
+                {byArea.map(({ id, name, rs }) => {
                   return (
-                    <tr key={a.id} className="border-t">
-                      <td className="py-2 font-medium">{a.name}</td><td>{rs.length}</td>
+                    <tr key={id} className="border-t" data-testid="by-area-row">
+                      <td className="py-2 font-medium">{name}</td><td>{rs.length}</td>
                       <td>{rs.filter((x) => x.r.status === "borrador").length}</td><td>{rs.filter((x) => x.r.status === "enviado").length}</td>
                       <td>{rs.filter((x) => x.r.status === "validado").length}</td><td>{rs.filter((x) => x.s.residualLevel === "critico").length}</td>
                     </tr>

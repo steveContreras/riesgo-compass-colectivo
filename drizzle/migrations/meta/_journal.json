@@ -134,6 +134,55 @@
       "when": 1797457428725,
       "tag": "0018_bank_scoring_method",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1797541337438,
+      "tag": "0019_risks_without_department",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1797542203852,
+      "tag": "0020_matrix_import",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1797543168580,
+      "tag": "0021_catalog_import_timeout",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1797543775256,
+      "tag": "0022_matrix_import_link_history",
+      "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1797620403120,
+      "tag": "0023_equal_risk_procedures",
+      "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1797620667174,
+      "tag": "0024_preserve_unmapped_risk_procedures",
+      "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1797620817378,
+      "tag": "0025_audit_draft_procedure_changes",
+      "breakpoints": true
     }
   ]
 }

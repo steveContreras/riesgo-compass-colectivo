@@ -572,6 +572,48 @@ export type Database = {
           },
         ]
       }
+      import_mappings: {
+        Row: {
+          id: string
+          kind: string
+          organization_id: string
+          source: string
+          source_key: string
+          target_id: string | null
+          updated_at: string
+          updated_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          id?: string
+          kind: string
+          organization_id: string
+          source: string
+          source_key: string
+          target_id?: string | null
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          id?: string
+          kind?: string
+          organization_id?: string
+          source?: string
+          source_key?: string
+          target_id?: string | null
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "import_mappings_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       management_units: {
         Row: {
           active: boolean
@@ -611,6 +653,54 @@ export type Database = {
           },
           {
             foreignKeyName: "management_units_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      matrix_imports: {
+        Row: {
+          created_at: string
+          created_by: string
+          created_by_name: string | null
+          file_name: string
+          id: string
+          organization_id: string
+          summary: NonNullable<Json>
+          undo: NonNullable<Json>
+          undone_at: string | null
+          undone_by_name: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          created_by: string
+          created_by_name?: string | null
+          file_name: string
+          id?: string
+          organization_id: string
+          summary?: NonNullable<Json>
+          undo?: NonNullable<Json>
+          undone_at?: string | null
+          undone_by_name?: string | null
+        }
+        Update: {
+          created_at?: string
+          created_by?: string
+          created_by_name?: string | null
+          file_name?: string
+          id?: string
+          organization_id?: string
+          summary?: NonNullable<Json>
+          undo?: NonNullable<Json>
+          undone_at?: string | null
+          undone_by_name?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "matrix_imports_organization_id_fkey"
             columns: ["organization_id"]
             isOneToOne: false
             referencedRelation: "organizations"
@@ -980,17 +1070,23 @@ export type Database = {
       }
       risk_controls: {
         Row: {
+          cdc_f_saved: number | null
+          cdc_i_saved: number | null
           control_id: string
           created_at: string
           risk_id: string
         }
         ComputedFields: never
         Insert: {
+          cdc_f_saved?: number | null
+          cdc_i_saved?: number | null
           control_id: string
           created_at?: string
           risk_id: string
         }
         Update: {
+          cdc_f_saved?: number | null
+          cdc_i_saved?: number | null
           control_id?: string
           created_at?: string
           risk_id?: string
@@ -1045,6 +1141,37 @@ export type Database = {
           },
         ]
       }
+      risk_processes: {
+        Row: {
+          process_id: string
+          risk_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          process_id: string
+          risk_id: string
+        }
+        Update: {
+          process_id?: string
+          risk_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "risk_processes_process_id_fkey"
+            columns: ["process_id"]
+            isOneToOne: false
+            referencedRelation: "processes"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "risk_processes_risk_id_fkey"
+            columns: ["risk_id"]
+            isOneToOne: false
+            referencedRelation: "risks"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       risk_types: {
         Row: {
           active: boolean
@@ -1086,7 +1213,7 @@ export type Database = {
           activity: string
           archive_reason: string | null
           archived_at: string | null
-          area_id: string
+          area_id: string | null
           assigned_at: string | null
           assigned_name: string | null
           assigned_to: string | null
@@ -1103,6 +1230,7 @@ export type Database = {
           factor_id: string | null
           id: string
           impacts: NonNullable<Json>
+          import_source: Json | null
           management_unit_id: string | null
           merged_into: string | null
           needs_review: boolean
@@ -1120,7 +1248,7 @@ export type Database = {
           activity?: string
           archive_reason?: string | null
           archived_at?: string | null
-          area_id: string
+          area_id?: string | null
           assigned_at?: string | null
           assigned_name?: string | null
           assigned_to?: string | null
@@ -1137,6 +1265,7 @@ export type Database = {
           factor_id?: string | null
           id?: string
           impacts?: NonNullable<Json>
+          import_source?: Json | null
           management_unit_id?: string | null
           merged_into?: string | null
           needs_review?: boolean
@@ -1153,7 +1282,7 @@ export type Database = {
           activity?: string
           archive_reason?: string | null
           archived_at?: string | null
-          area_id?: string
+          area_id?: string | null
           assigned_at?: string | null
           assigned_name?: string | null
           assigned_to?: string | null
@@ -1170,6 +1299,7 @@ export type Database = {
           factor_id?: string | null
           id?: string
           impacts?: NonNullable<Json>
+          import_source?: Json | null
           management_unit_id?: string | null
           merged_into?: string | null
           needs_review?: boolean
@@ -1460,6 +1590,10 @@ export type Database = {
         Args: { p_dry_run?: boolean; p_rows: Json }
         Returns: Json
       }
+      import_matrix: {
+        Args: { p_data: Json; p_dry_run?: boolean }
+        Returns: Json
+      }
       import_procedures: {
         Args: { p_dry_run?: boolean; p_rows: Json }
         Returns: Json
@@ -1549,7 +1683,12 @@ export type Database = {
       seed_sample_catalogs: { Args: { _org: string }; Returns: undefined }
       seed_unit: { Args: { _name: string; _org: string }; Returns: string }
       set_home_organization: { Args: { p_org: string }; Returns: undefined }
+      sync_risk_processes: {
+        Args: { p_ids: Json; p_risk: string }
+        Returns: Json
+      }
       take_item: { Args: { p_id: string; p_kind: string }; Returns: undefined }
+      undo_matrix_import: { Args: { p_import: string }; Returns: undefined }
       update_action_plan: {
         Args: {
           p_due?: string
@@ -1558,6 +1697,10 @@ export type Database = {
           p_status: string
         }
         Returns: undefined
+      }
+      use_calculated_coverage: {
+        Args: { p_control?: string; p_reason: string; p_risk?: string }
+        Returns: number
       }
       user_area_id: { Args: Record<PropertyKey, never>; Returns: string }
       user_org_ids: { Args: Record<PropertyKey, never>; Returns: string[] }

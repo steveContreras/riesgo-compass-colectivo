@@ -79,29 +79,29 @@ export const DEFAULT_SCALE: ScaleSet = {
         },
         {
           "description": {
-            "es": "De Q185,000 a Q370,000",
-            "en": "Q185,000 to Q370,000"
+            "es": "Más de Q185,000 y hasta Q370,000",
+            "en": "Over Q185,000 and up to Q370,000"
           },
           "active": true
         },
         {
           "description": {
-            "es": "De Q370,000 a Q555,000",
-            "en": "Q370,000 to Q555,000"
+            "es": "Más de Q370,000 y hasta Q555,000",
+            "en": "Over Q370,000 and up to Q555,000"
           },
           "active": true
         },
         {
           "description": {
-            "es": "De Q555,000 a Q740,000",
-            "en": "Q555,000 to Q740,000"
+            "es": "Más de Q555,000 y hasta Q740,000",
+            "en": "Over Q555,000 and up to Q740,000"
           },
           "active": true
         },
         {
           "description": {
             "es": "Más de Q740,000",
-            "en": "Above Q740,000"
+            "en": "Over Q740,000"
           },
           "active": true
         }
@@ -118,36 +118,36 @@ export const DEFAULT_SCALE: ScaleSet = {
       "levels": [
         {
           "description": {
-            "es": "Observación sin sanción",
-            "en": "Observation without penalty"
+            "es": "Reclamos o quejas ante los entes reguladores.",
+            "en": "Claims or complaints filed with the regulators."
           },
           "active": true
         },
         {
           "description": {
-            "es": "Amonestación o requerimiento del regulador",
-            "en": "Warning or request from the regulator"
+            "es": "Recomendaciones u observaciones realizadas por los entes reguladores.",
+            "en": "Recommendations or observations made by the regulators."
           },
           "active": true
         },
         {
           "description": {
-            "es": "Multa menor o proceso administrativo",
-            "en": "Minor fine or administrative proceeding"
+            "es": "Demandas o denuncias de grupos de interés / Responsabilidad civil por daños a terceros / Incumplimiento de obligaciones contractuales / Uso indebido de marcas por terceros, laborales, etc.",
+            "en": "Lawsuits or complaints from stakeholders / Civil liability for damage to third parties / Breach of contractual obligations / Misuse of trademarks by third parties, labour claims, etc."
           },
           "active": true
         },
         {
           "description": {
-            "es": "Multa significativa o demanda",
-            "en": "Significant fine or lawsuit"
+            "es": "Pérdidas económicas / Imposición de multas y/o sanciones de los entes reguladores / Sanciones de índole internacional (incumplimientos con corresponsales, FATCA, etc.).",
+            "en": "Economic losses / Fines and/or sanctions imposed by the regulators / International sanctions (breaches with correspondents, FATCA, etc.)."
           },
           "active": true
         },
         {
           "description": {
-            "es": "Sanción grave, suspensión o pérdida de licencia",
-            "en": "Severe sanction, suspension or loss of licence"
+            "es": "Intervención de los entes reguladores / Vinculación a hechos delictivos.",
+            "en": "Intervention by the regulators / Link to criminal acts."
           },
           "active": true
         }
@@ -164,36 +164,36 @@ export const DEFAULT_SCALE: ScaleSet = {
       "levels": [
         {
           "description": {
-            "es": "Sin difusión; conocimiento interno",
-            "en": "No exposure; known internally only"
+            "es": "No impacta de forma directa a la reputación de El Crédito ante la opinión de forma masiva.",
+            "en": "Does not directly affect El Crédito's reputation with the public at large."
           },
           "active": true
         },
         {
           "description": {
-            "es": "Quejas aisladas de clientes",
-            "en": "Isolated customer complaints"
+            "es": "Afecta de forma indirecta la reputación de El Crédito ante la opinión pública.",
+            "en": "Indirectly affects El Crédito's reputation with the public."
           },
           "active": true
         },
         {
           "description": {
-            "es": "Difusión local o en redes sociales",
-            "en": "Local or social media exposure"
+            "es": "Afecta de manera directa, la situación llega a los medios de comunicación, se activan monitoreos de medios y protocolos de atención.",
+            "en": "Direct effect: the situation reaches the media; media monitoring and response protocols are activated."
           },
           "active": true
         },
         {
           "description": {
-            "es": "Cobertura en medios nacionales",
-            "en": "National media coverage"
+            "es": "Afecta de manera directa, la situación llega a los medios de comunicación, se activan monitoreos reactivos y protocolos de atención y comunicación con posiciones oficiales.",
+            "en": "Direct effect: the situation reaches the media; reactive monitoring and response and communication protocols with official statements are activated."
           },
           "active": true
         },
         {
           "description": {
-            "es": "Pérdida generalizada de confianza",
-            "en": "Widespread loss of trust"
+            "es": "Afecta de manera directa, la situación llega a los medios de comunicación, se pronuncia la Superintendencia de Bancos y entidades financieras.",
+            "en": "Direct effect: the situation reaches the media; the Superintendency of Banks and financial institutions make statements."
           },
           "active": true
         }
@@ -210,36 +210,36 @@ export const DEFAULT_SCALE: ScaleSet = {
       "levels": [
         {
           "description": {
-            "es": "Falla menor sin interrupción",
-            "en": "Minor fault without interruption"
+            "es": "Degradación mínima o imperceptible en sistemas no críticos o secundarios. No afecta la atención al cliente ni la operación. Se resuelve con soporte de primer nivel en minutos.",
+            "en": "Minimal or imperceptible degradation of non-critical or secondary systems. No effect on customer service or operations. Solved by first-level support in minutes."
           },
           "active": true
         },
         {
           "description": {
-            "es": "Interrupción breve de un servicio no crítico",
-            "en": "Short interruption of a non-critical service"
+            "es": "Falla parcial en sistemas de soporte (ej. Intranet, herramientas administrativas). Existen alternativas o procesos manuales activos.",
+            "en": "Partial failure of support systems (e.g. intranet, administrative tools). Alternatives or manual processes are in place."
           },
           "active": true
         },
         {
           "description": {
-            "es": "Interrupción de un servicio crítico por horas",
-            "en": "Critical service interrupted for hours"
+            "es": "Interrupción parcial o intermitencia en sistemas clave de cara al cliente o la operación principal (ej. lentitud en canales de venta, fallas en reportería). Afecta acuerdos de nivel de servicio (SLA) internos sin paralizar el negocio.",
+            "en": "Partial or intermittent interruption of key customer-facing or core operation systems (e.g. slow sales channels, reporting failures). Affects internal service level agreements (SLA) without stopping the business."
           },
           "active": true
         },
         {
           "description": {
-            "es": "Interrupción de servicios críticos por un día o más",
-            "en": "Critical services interrupted for a day or more"
+            "es": "Indisponibilidad total de sistemas core o infraestructura crítica (ej. caída del ERP, banca en línea) por varias horas. Interrupción severa de la operación que afecta a una parte significativa de los clientes.",
+            "en": "Core systems or critical infrastructure fully unavailable (e.g. ERP or online banking down) for several hours. Severe interruption of operations affecting a significant share of customers."
           },
           "active": true
         },
         {
           "description": {
-            "es": "Pérdida de datos o caída total prolongada",
-            "en": "Data loss or prolonged total outage"
+            "es": "Parálisis total y prolongada del negocio (RTO mayor a 24 horas) o destrucción/pérdida permanente de integridad en datos críticos (ej. ataque de Ransomware masivo sin respaldos viables). Requiere activar el Plan de Continuidad de Negocio (BCP).",
+            "en": "Total and prolonged standstill of the business (RTO over 24 hours) or destruction/permanent loss of integrity of critical data (e.g. massive ransomware attack without viable backups). Requires activating the Business Continuity Plan (BCP)."
           },
           "active": true
         }

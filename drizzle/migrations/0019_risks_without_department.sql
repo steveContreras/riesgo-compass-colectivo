@@ -1,0 +1,2 @@
+alter table public.risks alter column area_id drop not null;
+comment on column public.risks.area_id is 'The risk''s department. Null only for risks imported from the bank''s matrix whose department was left unmapped.';

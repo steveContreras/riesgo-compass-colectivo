@@ -8,17 +8,21 @@ import { useI18n } from "@/lib/i18n";
 import { controlsQuery, meQuery, refQuery, risksQuery, type CatalogControl } from "@/lib/queries";
 import { normName } from "@/lib/catalogs";
 import { unitCompany, unitScale } from "@/lib/method";
-import { controlCoverage } from "@/lib/scoring";
+import { controlCoverage, hasSavedCoverage } from "@/lib/scoring";
+import { scoreOf } from "@/lib/method";
+import { useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
+import { supabase } from "@/integrations/supabase/client";
 
 /** The catalog's filters, kept in the URL. Strength limits are percentages. */
-type Search = { company?: string | undefined; unit?: string | undefined; active?: string | undefined; min?: number | undefined; max?: number | undefined; q?: string | undefined };
+type Search = { company?: string | undefined; unit?: string | undefined; active?: string | undefined; min?: number | undefined; max?: number | undefined; q?: string | undefined; saved?: boolean | undefined };
 const str = (v: unknown) => (typeof v === "string" && v ? v : undefined);
 const num = (v: unknown) => (v === "" || v == null || !Number.isFinite(Number(v)) ? undefined : Number(v));
 const sel = "h-9 max-w-48 rounded border bg-card px-2 text-sm";
 
 export const Route = createFileRoute("/_authenticated/controles")({
   head: () => ({ meta: [{ title: "Controles — Riesgo Operacional" }, { name: "description", content: "Catálogo de controles, su calificación y los riesgos que los usan." }, { property: "og:title", content: "Controles" }, { property: "og:description", content: "Catálogo de controles, su calificación y los riesgos que los usan." }, { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary_large_image" }] }),
-  validateSearch: (s: Record<string, unknown>): Search => ({ company: str(s["company"]), unit: str(s["unit"]), active: str(s["active"]), min: num(s["min"]), max: num(s["max"]), q: str(s["q"]) }),
+  validateSearch: (s: Record<string, unknown>): Search => ({ company: str(s["company"]), unit: str(s["unit"]), active: str(s["active"]), min: num(s["min"]), max: num(s["max"]), q: str(s["q"]), saved: s["saved"] === true || s["saved"] === "true" ? true : undefined }),
   loader: async ({ context }) => {
     const me = await context.queryClient.ensureQueryData(meQuery);
     if (!me.isStaff) throw redirect({ to: "/panel" });
@@ -37,6 +41,7 @@ function Controls() {
   const { data: ref } = useSuspenseQuery(refQuery);
   const { data: risks } = useSuspenseQuery(risksQuery);
   const { data: me } = useSuspenseQuery(meQuery);
+  const qc = useQueryClient();
   const [open, setOpen] = useState<string | null>(null);
   const [editing, setEditing] = useState<CatalogControl | "new" | null>(null);
   const setFilter = (patch: Search) => navigate({ to: ".", search: (prev) => ({ ...prev, ...patch }), replace: true });
@@ -47,7 +52,22 @@ function Controls() {
     .filter(({ c, company, cov }) => (!search.company || company?.id === search.company) && (!search.unit || c.management_unit_id === search.unit)
       && (!search.active || (search.active === "yes") === c.active)
       && (search.min === undefined || cov.strength * 100 >= search.min) && (search.max === undefined || cov.strength * 100 <= search.max)
-      && (!search.q || normName(`${c.code ?? ""} ${c.name}`).includes(normName(search.q))));
+      && (!search.q || normName(`${c.code ?? ""} ${c.name}`).includes(normName(search.q))))
+    .filter(({ c, linked }) => !search.saved || linked.some((r) => r.controls.some((x) => x.id === c.id && hasSavedCoverage(x))));
+
+  // "Usar el cálculo en todos": how many risks get another residual level without the coverage saved from the bank's matrix.
+  const withSaved = risks.filter((r) => r.controls.some(hasSavedCoverage));
+  const levelChanges = withSaved.filter((r) =>
+    scoreOf(ref, r).s.residualLevel !== scoreOf(ref, { ...r, controls: r.controls.map((c) => ({ ...c, cdc_f_saved: null, cdc_i_saved: null })) }).s.residualLevel).length;
+  async function useCalculationEverywhere() {
+    if (!confirm(`${levelChanges} ${t("useCalcAllConfirm")}`)) return;
+    const why = window.prompt(t("useCalcReason"))?.trim();
+    if (!why) return;
+    const { error } = await supabase.rpc("use_calculated_coverage", { p_reason: why.slice(0, 1000) });
+    if (error) { toast.error(error.message); return; }
+    toast.success(t("saved"));
+    await qc.invalidateQueries();
+  }
 
   function exportCsv() {
     const head = [t("code"), t("name"), t("description"), t("company"), t("unit"), t("supervisor"), t("strength"), t("cdcF"), t("cdcI"), t("activeWord"), t("linkedRisks"), t("navRisks")];
@@ -89,8 +109,15 @@ function Controls() {
         </select>
         <Input className="w-40" inputMode="numeric" aria-label={t("strengthMin")} placeholder={t("strengthMin")} value={search.min ?? ""} onChange={(e) => setFilter({ min: num(e.target.value.replace(/[^\d.]/g, "")) })} />
         <Input className="w-40" inputMode="numeric" aria-label={t("strengthMax")} placeholder={t("strengthMax")} value={search.max ?? ""} onChange={(e) => setFilter({ max: num(e.target.value.replace(/[^\d.]/g, "")) })} />
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={!!search.saved} onChange={(e) => setFilter({ saved: e.target.checked || undefined })} />{t("withSavedCoverage")}</label>
         <span className="text-sm text-muted-foreground">{t("showing")} {rows.length} / {controls.length}</span>
       </div>
+      {search.saved && withSaved.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded border border-warning bg-warning/15 p-3 text-sm" data-testid="saved-coverage-all">
+          <p>{t("savedCoverageNote")} <b>{withSaved.length}</b> {t("risksWord")} · <b>{levelChanges}</b> {t("useCalcAllPreview")}</p>
+          {me.isAdmin && <Button variant="outline" onClick={useCalculationEverywhere}>{t("useCalcAll")}</Button>}
+        </div>
+      )}
       <div className="overflow-x-auto rounded border bg-card">
         <table className="w-full text-sm" data-testid="controls-table">
           <thead className="bg-muted text-left text-muted-foreground"><tr>{heads.map((h) => <th key={h} className="px-3 py-2 font-medium">{h}</th>)}<th /></tr></thead>

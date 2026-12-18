@@ -51,7 +51,7 @@ function Matrix() {
     const lines = rows.map(({ r, s, scale, company }) => {
       const et = eventTypePath(ref, r.event_type_id);
       return [
-        r.code ? `R${r.code}` : "", r.external_code ?? "", company, name(ref.units, r.management_unit_id).replace("—", ""), name(ref.areas, r.area_id), codeName(ref.processes.find((p) => p.id === r.process_id)),
+        r.code ? `R${r.code}` : "", r.external_code ?? "", company, name(ref.units, r.management_unit_id).replace("—", ""), name(ref.areas, r.area_id), r.process_ids.map((id) => codeName(ref.processes.find((p) => p.id === id))).join(" | "),
         r.activity, r.risk, r.cause, r.consequence, typeName(r.risk_type_id), loc(ref.riskCategories.find((c) => c.id === r.category_id)?.name), codeName(et.l2), codeName(et.l3),
         name(ref.factors, r.factor_id).replace("—", ""), name(ref.businessLines, r.business_line_id).replace("—", ""), r.treatment ? t(`treatment_${r.treatment}` as TKey) : "",
         r.probability, pct(s.probabilityPct), pct(s.severityPct), loc(levelDef(scale, s.inherentLevel).name),
@@ -130,7 +130,7 @@ function Matrix() {
                 <td className="px-3 py-2">{company}</td>
                 <td className="px-3 py-2">{name(ref.units, r.management_unit_id)}</td>
                 <td className="px-3 py-2">{name(ref.areas, r.area_id)}</td>
-                <td className="px-3 py-2">{name(ref.processes, r.process_id)}</td>
+                <td className="px-3 py-2">{r.process_ids.map((id) => codeName(ref.processes.find((p) => p.id === id))).join(" | ") || "—"}</td>
                 <td className="max-w-xs px-3 py-2">
                   <Link to="/riesgos/$riskId" params={{ riskId: r.id }} className="font-medium text-primary underline-offset-4 hover:underline">{r.risk || "—"}</Link>
                   {r.needs_review && <span className="mt-1 block text-xs text-destructive">⚠ {t("needsReview")}</span>}

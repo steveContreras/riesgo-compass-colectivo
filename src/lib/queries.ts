@@ -85,9 +85,12 @@ export type RefData = Awaited<ReturnType<typeof fetchRef>>;
 export const refQuery = queryOptions({ queryKey: ["ref"], queryFn: fetchRef });
 
 // A risk's controls come through the risk_controls links: one catalog control can be linked to several risks.
-const riskSelect = "*, risk_controls(controls(*))";
-type Linked = { risk_controls: Array<{ controls: Tables<"controls"> | null }> };
-const withControls = <T extends Linked>({ risk_controls, ...r }: T) => ({ ...r, controls: risk_controls.flatMap((k) => (k.controls ? [k.controls] : [])) });
+// Each control carries the coverage saved on that link (cdc_f_saved / cdc_i_saved), which scoring uses instead of the calculated one.
+const riskSelect = "*, risk_processes(process_id), risk_controls(cdc_f_saved, cdc_i_saved, controls(*))";
+type Linked = { process_id: string | null; risk_processes: Array<{ process_id: string }>; risk_controls: Array<{ cdc_f_saved: number | null; cdc_i_saved: number | null; controls: Tables<"controls"> | null }> };
+const withControls = <T extends Linked>({ risk_controls, risk_processes, ...r }: T) => ({
+  ...r, process_ids: risk_processes.length ? risk_processes.map((p) => p.process_id) : r.process_id ? [r.process_id] : [], controls: risk_controls.flatMap((k) => (k.controls ? [{ ...k.controls, cdc_f_saved: k.cdc_f_saved, cdc_i_saved: k.cdc_i_saved }] : [])),
+});
 
 export const risksQuery = queryOptions({
   queryKey: ["risks"],
@@ -129,7 +132,7 @@ export const riskQuery = (id: string) =>
     queryFn: async () => {
       const { data, error } = await supabase
         .from("risks")
-        .select("*, risk_controls(controls(*)), risk_changes(*), events(*)")
+        .select("*, risk_processes(process_id), risk_controls(cdc_f_saved, cdc_i_saved, controls(*)), risk_changes(*), events(*)")
         .eq("id", id)
         .maybeSingle();
       if (error) throw new Error(error.message);
@@ -191,6 +194,18 @@ export const riskPlansQuery = (riskId: string) =>
     queryKey: ["plans", riskId],
     queryFn: async () => must(await supabase.from("action_plans").select(planSelect).eq("risk_id", riskId).order("due_date").order("id")) ?? [],
   });
+
+/** The admin's choices for names of the bank's matrix that are not in the catalogs, remembered between imports. */
+export const importMappingsQuery = queryOptions({
+  queryKey: ["import-mappings"],
+  queryFn: async () => must(await supabase.from("import_mappings").select("kind, source, target_id")) ?? [],
+});
+
+/** The latest imports of the bank's matrix (without the data kept to undo them). */
+export const matrixImportsQuery = queryOptions({
+  queryKey: ["matrix-imports"],
+  queryFn: async () => must(await supabase.from("matrix_imports").select("id, file_name, created_at, created_by_name, summary, undone_at, undone_by_name").order("created_at", { ascending: false }).limit(10)) ?? [],
+});
 
 export const notificationsQuery = queryOptions({
   queryKey: ["notifications"],

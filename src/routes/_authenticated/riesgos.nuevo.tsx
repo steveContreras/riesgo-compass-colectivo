@@ -49,7 +49,7 @@ function FromEvent({ search }: { search: Search }) {
   if (!origin) return <RiskForm risk={null} me={me} ref={ref} />;
   const event = origin.events.find((e) => e.id === search.ev);
   const prefill: RiskPrefill = {
-    area_id: origin.area_id, process_id: origin.process_id,
+    area_id: origin.area_id, process_ids: origin.process_ids,
     category_id: event?.category_id ?? origin.category_id, event_type_id: event?.event_type_id ?? null, risk: event?.description ?? "",
   };
   // Closing the origin's alert waits for the new risk to exist; its history then names the new risk's code.

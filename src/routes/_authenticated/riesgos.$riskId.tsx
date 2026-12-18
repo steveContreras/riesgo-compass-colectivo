@@ -15,7 +15,7 @@ import { RiskPlans } from "@/components/plans/RiskPlans";
 import { hasCoveringPlan } from "@/lib/plans";
 import { needsActionPlan } from "@/lib/scoring";
 import { scoreOf } from "@/lib/method";
-import { useI18n } from "@/lib/i18n";
+import { useI18n, type TKey } from "@/lib/i18n";
 import { meQuery, refQuery, riskPlansQuery, riskQuery } from "@/lib/queries";
 
 export const Route = createFileRoute("/_authenticated/riesgos/$riskId")({
@@ -28,6 +28,8 @@ export const Route = createFileRoute("/_authenticated/riesgos/$riskId")({
   notFoundComponent: () => <p>404</p>,
   component: RiskPage,
 });
+
+const SOURCE_FIELDS = ["unit", "department", "procedure", "user", "registered", "status", "plan_id", "plan_name", "plan_progress", "inherent", "residual"];
 
 function RiskPage() {
   const { riskId } = Route.useParams();
@@ -61,6 +63,9 @@ function RiskPage() {
   const lastChange = changes.find((c) => !onlyAssignment(c.details));
   const returned = risk.status === "borrador" && lastChange?.summary.includes("→ borrador") ? lastChange : null;
   const locked = takenByOther(risk, me);
+  // What the bank's matrix said about this risk and has no field in the app.
+  const src = risk.import_source && typeof risk.import_source === "object" && !Array.isArray(risk.import_source) ? risk.import_source : {};
+  const source = SOURCE_FIELDS.flatMap((k) => { const v = src[k]; return typeof v === "string" && v ? [[k, v] as const] : []; });
 
   /** Event triage: "keep" closes the alert with a note; "new" does the same and opens a new risk prefilled from the event. */
   async function triage(kind: "keep" | "new") {
@@ -163,6 +168,14 @@ function RiskPage() {
               ))}
             </CardContent>
           </Card>
+          {source.length > 0 && (
+            <details className="rounded-xl border bg-card p-4 text-sm" data-testid="import-source">
+              <summary className="cursor-pointer font-medium">{t("origData")}</summary>
+              <dl className="mt-3 space-y-2">
+                {source.map(([k, v]) => <div key={k}><dt className="text-xs text-muted-foreground">{t(`src_${k}` as TKey)}</dt><dd className="break-words">{v}</dd></div>)}
+              </dl>
+            </details>
+          )}
           <RiskHistory changes={changes} />
         </div>
       </div>
